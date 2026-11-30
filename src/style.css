@@ -280,3 +280,23 @@ pre.code.wrap code{font-family:var(--font);background:none;color:inherit;padding
 .packbar .pt{flex:1;display:flex;flex-direction:column;gap:2px;min-width:0}
 .packbar .pt .muted{font-size:.88rem}
 .packbar .btn{flex:none}
+/* 章與小節、卡片示意圖 */
+.chap{margin-bottom:16px}
+.chead{display:flex;gap:12px;align-items:center;margin-bottom:10px}
+.chead .ic{font-size:2rem;line-height:1}
+.chead h3{margin:0}
+.chead p{margin:.1em 0 0;font-size:.9rem}
+.chlisten{display:flex;align-items:center;gap:8px;margin:6px 0 10px;padding:10px 14px;border:2px dashed var(--gold);border-radius:14px;background:var(--cream);color:var(--navy);font-weight:700;text-decoration:none}
+.chlisten span{margin-left:auto}
+.chlisten.on{border-style:solid;border-color:var(--mint);background:var(--mint-bg);color:var(--mint-d)}
+.secs{display:flex;flex-direction:column;gap:8px;margin-bottom:12px}
+.secrow{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:10px 12px;border:2px solid var(--line);border-radius:14px;background:var(--paper);color:var(--ink);text-decoration:none}
+.secrow:hover{border-color:var(--gold)}
+.secrow.done{border-color:var(--mint);background:var(--mint-bg)}
+.secrow b{color:var(--navy2);min-width:2.2em}
+.secrow .st{flex:1;min-width:9em;font-weight:700}
+.secrow .pips{margin:0}
+.secrow .stars{font-size:.9rem}
+figure.fig{margin:.4em 0 1em;padding:10px;background:#fff;border:2px solid var(--line);border-radius:16px;text-align:center}
+figure.fig svg{display:block;width:100%;height:auto;max-height:360px;margin:0 auto}
+figure.fig figcaption{margin-top:6px;font-size:.85rem;color:var(--ink2)}

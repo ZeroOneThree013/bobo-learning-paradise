@@ -98,6 +98,14 @@ backend/
 }
 ```
 
+（選填）`"chapters"`：把幾個單元組成一章（例如一週），地圖頁會依章分組，單元顯示成「5-1」這種小節編號：
+```jsonc
+"chapters": [{"id": "w5", "no": 5, "icon": "🔁", "title": "W5 Seq2Seq 與 Attention", "sub": "一句話",
+  "units": ["u210", "u211", "u212"],
+  "listen": {"sources": ["要在 NotebookLM 勾選的來源"], "prompt": "語音摘要的 prompt", "audio": "w5"}}]
+```
+`listen` 選填：章的開頭會有「🎧 先聽本章音檔」頁（`#/c/<書>/<章>`），音檔只聽一次；`audio` 對應私人課程包的 `audio/w5.m4a`，沒寫就用章 id。不在任何章裡的單元照舊排在後面。
+
 **用語規則**：介面預設用語是給「影片＋官方文件」型的書（PAPAYA 系列）。來源不同的書（例如課堂筆記）用 `labels` 與 `credit` 改成自己的說法，**不要改預設文字**，也不要在共用的頁尾寫死某個來源。可覆寫的鍵：`sup`、`ref`、`cardLink`、`sortTitle`、`sortPlain`（排序題改用一般字型）、`learnTip`、`videos`、`official`（定義在 `src/app.js` 的 `LABEL_DEFAULT`）。
 
 **id 規則（重要）**：單元 id = `u` + (`idBase` + `n`)。LaTeX 用 `idBase: 0`（u1、u2…），第二本書用 `100`（u101、u102…），第三本 `200`……
@@ -105,7 +113,7 @@ backend/
 
 ### 5.2 單元（`content/<主題>/uN.json`）
 
-（選填）`"listen": {"sources": ["要在 NotebookLM 勾選的來源"], "prompt": "語音摘要的 prompt", "audio": "w5"}`：單元頁會多一個「🎧 聆聽」分頁（排在學習前面，不計入完成條件）。`audio` 是音檔名稱，對應私人課程包的 `audio/w5.m4a`；沒寫就用單元 id；同一週的單元可共用一個音檔。
+（選填）卡片示意圖：卡片加 `"fig": "<svg …>…</svg>"`（一段 SVG，顯示在標題下方）與 `"figCap": "一句說明"`。SVG 只用第 4 節的色票色碼、寬 640 的 viewBox、字至少 20（手機上會縮到約 340px 寬）；不可含 script。載入時會拿掉 script 與 on* 事件屬性。
 
 ```jsonc
 {

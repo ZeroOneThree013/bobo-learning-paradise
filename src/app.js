@@ -22,6 +22,17 @@ const byId = {}; UN.forEach(u => { byId[u.id] = u; });
 const LABEL_DEFAULT = { sup: '官方補充', ref: '官方', cardLink: '官方怎麼說', sortTitle: '把程式行排成正確順序', learnTip: '有不懂的地方，點「官方怎麼說」看原文喔！', videos: '影片', official: '官方資料' };
 const L = (t, k) => ((t && t.labels) || {})[k] || LABEL_DEFAULT[k];
 const lnk = (u, t) => u ? '<a href="' + esc(u) + '" target="_blank" rel="noopener">' + esc(t) + '</a>' : esc(t);
+/* 章（選用）：theme.json 的 chapters 把幾個單元組成一章（例如一週），音檔在章的開頭聽一次，單元顯示成「5-1」這種小節編號 */
+const chapOf = u => (themeOf(u).chapters || []).find(c => c.units.indexOf(u.id) >= 0) || null;
+const chapUnits = c => c.units.map(id => byId[id]).filter(Boolean);
+const secNo = u => { const c = chapOf(u); return c ? c.no + '-' + (c.units.indexOf(u.id) + 1) : String(u.n); };
+const chapKey = (t, c) => 'c:' + t.id + ':' + c.id;
+/* 卡片示意圖：fig 是一段 SVG（只接受 <svg>，並拿掉 script 與事件屬性） */
+function safeSVG(s) {
+  s = String(s || '').trim();
+  if (!/^<svg[\s>]/i.test(s)) return '';
+  return s.replace(/<script[\s\S]*?<\/script>/gi, '').replace(/<foreignObject[\s\S]*?<\/foreignObject>/gi, '').replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '').replace(/(href\s*=\s*["']?)\s*javascript:/gi, '$1#');
+}
 const LISTEN_KEY = 'bobo-listened';
 const listened = id => { try { return !!(JSON.parse(localStorage.getItem(LISTEN_KEY)) || {})[id]; } catch (e) { return false; } };
 function markListened(id) { try { const m = JSON.parse(localStorage.getItem(LISTEN_KEY)) || {}; m[id] = 1; localStorage.setItem(LISTEN_KEY, JSON.stringify(m)); } catch (e) { } }
@@ -110,10 +121,11 @@ function render(keepScroll) {
   renderTop();
   const app = $('#app');
   app.style.animation = 'none'; void app.offsetWidth; app.style.animation = '';
-  if (parts[0] === 'u' && byId[parts[1]]) unitView(byId[parts[1]], parts[2] || (byId[parts[1]].listen && !U(parts[1]).learn ? 'listen' : 'learn'));
+  if (parts[0] === 'u' && byId[parts[1]]) unitView(byId[parts[1]], parts[2] || 'learn');
   else if (parts[0] === 'badges') badgesView();
   else if (parts[0] === 'about') aboutView();
   else if (parts[0] === 'pack') packView();
+  else if (parts[0] === 'c' && themeById[parts[1]] && (themeById[parts[1]].chapters || []).some(c => c.id === parts[2])) chapterView(themeById[parts[1]], themeById[parts[1]].chapters.find(c => c.id === parts[2]));
   else if (parts[0] === 't' && themeById[parts[1]]) mapView(themeById[parts[1]]);
   else themeHome();
   document.title = 'BoBo 學習樂園';
@@ -132,12 +144,12 @@ function mapView(t) {
     '<div class="crumb"><a href="#/">← 所有主題</a></div>' +
     '<section class="card hero"><img class="pic" src="' + MASCOT.happy + '" alt="小博（Bobo）揮手打招呼">' +
     '<div><h1>' + t.icon + ' ' + esc(t.title) + '</h1>' +
-    '<p>' + esc(t.intro) + '（目前共 ' + TU.length + ' 個單元），每個單元都有 ' + (TU.some(u => u.listen) ? '<strong>🎧 聆聽</strong>、' : '') + '<strong>📖 學習</strong>、<strong>✅ 驗證</strong>、<strong>🛠 實作</strong>，並對照 ' + esc(t.official.name) + '。</p>' +
+    '<p>' + esc(t.intro) + ((t.chapters || []).length ? '（目前 ' + t.chapters.length + ' 章、' + TU.length + ' 節），' : '（目前共 ' + TU.length + ' 個單元），') + ((t.chapters || []).length ? '每一章先 <strong>🎧 聽音檔</strong>，每個小節再' : '每個單元都') + '有 <strong>📖 學習</strong>、<strong>✅ 驗證</strong>、<strong>🛠 實作</strong>，並對照 ' + esc(t.official.name) + '。</p>' +
     '<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct + '" aria-label="整體進度"><i style="width:' + pct + '%"></i></div>' +
     '<p class="muted" style="margin:.4em 0 .9em">整體進度 ' + pct + '%　' + stat + '</p>' +
-    '<div class="row"><a class="btn" href="#/u/' + next.id + '">' + (pct === 0 ? '🚀 從第 ' + TU[0].n + ' 單元開始' : '▶ 繼續：' + next.title) + '</a><a class="btn sec" href="#/about">關於與來源</a></div></div></section>' +
-    '<h2 style="margin:22px 4px 10px">🗺️ 學習地圖</h2><div class="grid">' +
-    TU.map(u => {
+    '<div class="row"><a class="btn" href="#/u/' + next.id + '">' + (pct === 0 ? '🚀 從 ' + secNo(TU[0]) + ' 開始' : '▶ 繼續：' + secNo(next) + ' ' + next.title) + '</a><a class="btn sec" href="#/about">關於與來源</a></div></div></section>' +
+    '<h2 style="margin:22px 4px 10px">🗺️ 學習地圖</h2>' + chaptersHTML(t) + '<div class="grid">' +
+    TU.filter(u => !chapOf(u)).map(u => {
       const x = U(u.id);
       return '<a class="card unit" href="#/u/' + u.id + '"><span class="no" aria-hidden="true">' + u.n + '</span><span class="ic" aria-hidden="true">' + u.icon + '</span>' +
         '<h3>' + esc(u.title) + '</h3><span class="muted" style="font-size:.9rem">' + esc(u.sub) + '</span>' +
@@ -145,7 +157,33 @@ function mapView(t) {
         '<span class="stars">⭐ ' + ustars(u) + ' / ' + umax(u) + '</span>' +
         (unitDone(u) ? '<span class="medal" title="已獲得徽章" aria-label="已獲得徽章">' + u.icon + '</span>' : '') + '</a>';
     }).join('') + '</div>';
-  Mascot.say(pct === 0 ? '這是「' + t.title + '」的學習地圖，從第 ' + TU[0].n + ' 單元開始吧！' : '歡迎回來！要不要接著學「' + next.title + '」？', 'happy');
+  Mascot.say(pct === 0 ? '這是「' + t.title + '」的學習地圖，從 ' + secNo(TU[0]) + ' 開始吧！' : '歡迎回來！要不要接著學「' + next.title + '」？', 'happy');
+}
+
+function chaptersHTML(t) {
+  return (t.chapters || []).map(c => {
+    const CU = chapUnits(c), done = CU.filter(unitDone).length;
+    const m = CU.reduce((s, u) => s + [U(u.id).learn, U(u.id).quizDone, U(u.id).lab].filter(Boolean).length, 0), pct = CU.length ? Math.round(m / (CU.length * 3) * 100) : 0;
+    const heard = listened(chapKey(t, c));
+    return '<section class="card chap"><div class="chead"><span class="ic" aria-hidden="true">' + (c.icon || '📘') + '</span><div><h3>' + esc(c.title) + '</h3>' + (c.sub ? '<p class="muted">' + esc(c.sub) + '</p>' : '') + '</div></div>' +
+      (c.listen ? '<a class="chlisten' + (heard ? ' on' : '') + '" href="#/c/' + t.id + '/' + c.id + '">🎧 ' + (heard ? '本章音檔（已聽過）' : '先聽本章音檔') + '<span>→</span></a>' : '') +
+      '<div class="secs">' + CU.map(u => {
+        const x = U(u.id);
+        return '<a class="secrow' + (unitDone(u) ? ' done' : '') + '" href="#/u/' + u.id + '"><b>' + secNo(u) + '</b><span class="st">' + u.icon + ' ' + esc(u.title) + '</span>' +
+          '<span class="pips"><span class="pip' + (x.learn ? ' on' : '') + '">學</span><span class="pip' + (x.quizDone ? ' on' : '') + '">驗</span><span class="pip' + (x.lab ? ' on' : '') + '">實</span></span><span class="stars">⭐ ' + ustars(u) + '/' + umax(u) + '</span></a>';
+      }).join('') + '</div>' +
+      '<div class="bar" aria-label="本章進度"><i style="width:' + pct + '%"></i></div><p class="muted" style="margin:.3em 0 0;font-size:.85rem">本章進度 ' + pct + '%・完成 ' + done + ' / ' + CU.length + ' 節</p></section>';
+  }).join('');
+}
+function chapterView(t, c) {
+  const CU = chapUnits(c), first = CU.find(u => !unitDone(u)) || CU[0];
+  $('#app').innerHTML = '<div class="crumb"><a href="#/t/' + t.id + '">← 學習地圖</a></div>' +
+    '<section class="card"><h1>' + (c.icon || '📘') + ' ' + esc(c.title) + '</h1>' + (c.sub ? '<p class="muted" style="margin-top:-.2em">' + esc(c.sub) + '</p>' : '') +
+    '<p>這一章有 ' + CU.length + ' 節：' + CU.map(u => '<a href="#/u/' + u.id + '">' + secNo(u) + ' ' + esc(u.title) + '</a>').join('、') + '。先聽完音檔抓大方向，再一節一節學。</p>' +
+    (c.listen ? listenBlock(c.listen, c.listen.audio || c.id, chapKey(t, c), first ? '#/u/' + first.id : '#/t/' + t.id, first ? '聽完了！開始 ' + secNo(first) + ' →' : '聽完了！回地圖 →') : '<p class="muted">這一章沒有音檔。</p>') +
+    '</section>';
+  if (c.listen) mountListen(c.listen.audio || c.id);
+  Mascot.say('先聽音檔抓大方向，再去翻卡片，印象會更深！', 'happy');
 }
 
 function themeHome() {
@@ -170,25 +208,24 @@ function themeHome() {
 
 /* ---------- 單元頁 ---------- */
 function unitView(u, tab) {
-  if (['learn', 'quiz', 'lab'].concat(u.listen ? ['listen'] : []).indexOf(tab) < 0) tab = 'learn';
+  if (['learn', 'quiz', 'lab'].indexOf(tab) < 0) tab = 'learn';
   const x = U(u.id), i = unitIdx(u.id);
-  const TU = themeUnits(u.theme), ti = TU.indexOf(u), prev = TU[ti - 1], next = TU[ti + 1], th = themeOf(u), vd = videoOf(u);
-  const tabs = (u.listen ? [['listen', '🎧 聆聽', listened(u.id)]] : []).concat([['learn', '📖 學習', x.learn], ['quiz', '✅ 驗證', x.quizDone], ['lab', '🛠 實作', x.lab]]);
+  const TU = themeUnits(u.theme), ti = TU.indexOf(u), prev = TU[ti - 1], next = TU[ti + 1], th = themeOf(u), vd = videoOf(u), ch = chapOf(u), word = ch ? '節' : '單元';
+  const tabs = [['learn', '📖 學習', x.learn], ['quiz', '✅ 驗證', x.quizDone], ['lab', '🛠 實作', x.lab]];
   let body = '';
-  if (tab === 'listen') body = listenHTML(u);
-  else if (tab === 'learn') body = learnHTML(u);
+  if (tab === 'learn') body = learnHTML(u);
   else if (tab === 'quiz') body = quizHTML(u);
   else body = labFrameHTML(u);
   $('#app').innerHTML =
-    '<div class="crumb"><a href="#/t/' + u.theme + '">← 學習地圖</a><span class="muted">單元 ' + u.n + (TU[TU.length - 1].n === TU.length ? ' / ' + TU.length : '') + '</span><span class="sp"></span>' +
-    (prev ? '<a class="btn sec sm" href="#/u/' + prev.id + '">← 上一單元</a>' : '') + (next ? '<a class="btn sec sm" href="#/u/' + next.id + '">下一單元 →</a>' : '') + '</div>' +
-    '<section class="card"><h1>' + u.icon + ' ' + u.n + '. ' + esc(u.title) + '</h1><p class="muted" style="margin-top:-.2em">' + esc(u.sub) + '</p>' +
+    '<div class="crumb"><a href="#/t/' + u.theme + '">← 學習地圖</a><span class="muted">' + (ch ? esc(ch.title) : '單元 ' + u.n + (TU[TU.length - 1].n === TU.length ? ' / ' + TU.length : '')) + '</span><span class="sp"></span>' +
+    (prev ? '<a class="btn sec sm" href="#/u/' + prev.id + '">← 上一' + word + '</a>' : '') + (next ? '<a class="btn sec sm" href="#/u/' + next.id + '">下一' + word + ' →</a>' : '') + '</div>' +
+    '<section class="card"><h1>' + u.icon + ' ' + secNo(u) + (ch ? ' ' : '. ') + esc(u.title) + '</h1><p class="muted" style="margin-top:-.2em">' + esc(u.sub) + '</p>' +
+    (ch && ch.listen && !listened(chapKey(th, ch)) ? '<a class="chlisten" href="#/c/' + th.id + '/' + ch.id + '">🎧 還沒聽本章音檔？先聽再學，會比較好懂<span>→</span></a>' : '') +
     '<div class="tabs" role="tablist">' + tabs.map(t => '<a class="tab" role="tab" href="#/u/' + u.id + '/' + t[0] + '"' + (t[0] === tab ? ' aria-current="page"' : '') + '>' + t[1] + (t[2] ? '<span class="done">完成</span>' : '') + '</a>').join('') + '</div>' +
     '<div id="tabbody">' + body + '</div>' +
     '<p class="muted" style="margin-top:18px;font-size:.85rem">' + (th.credit ? esc(th.credit).replace('{video}', lnk(vd.url, vd.title)) : '內容整理自影片《' + lnk(vd.url, vd.title) + '》（' + esc(th.channel.name) + '），並對照 ' + esc(th.official.name) + '補充。') + '</p></section>';
   if (tab === 'learn') hydrateMath();
   if (tab === 'learn') Mascot.say(L(th, 'learnTip'), 'happy');
-  if (tab === 'listen') { mountListen(u); Mascot.say('先聽音檔抓大方向，再去翻卡片，印象會更深！', 'happy'); }
   if (tab === 'quiz' && Q && Q.uid === u.id && Q.i === 0 && Q.phase === 'ask') Mascot.say('準備好了嗎？慢慢想，小博在旁邊。', 'happy');
   if (tab === 'lab') { mountLab(u); }
 }
@@ -197,7 +234,7 @@ function unitView(u, tab) {
 function learnHTML(u) {
   const n = u.cards.length, i = Math.min(LI[u.id] || 0, n - 1), c = u.cards[i];
   const th = themeOf(u), title = c.sup ? c.t.replace(/^(官方)?補充：/, '') : c.t;
-  return '<article aria-live="polite"><h2>' + esc(title) + (c.sup ? '<span class="sup">' + esc(L(th, 'sup')) + '</span>' : '') + '</h2>' + md(c.body) + (c.code ? codeHTML(c.code) : '') + vizHTML(u.id, i) +
+  return '<article aria-live="polite"><h2>' + esc(title) + (c.sup ? '<span class="sup">' + esc(L(th, 'sup')) + '</span>' : '') + '</h2>' + (c.fig ? '<figure class="fig">' + safeSVG(c.fig) + (c.figCap ? '<figcaption>' + esc(c.figCap) + '</figcaption>' : '') + '</figure>' : '') + md(c.body) + (c.code ? codeHTML(c.code) : '') + vizHTML(u.id, i) +
     (c.url ? '<p><a class="btn sec sm" target="_blank" rel="noopener" href="' + c.url + '">🔎 ' + esc(c.label || L(th, 'cardLink')) + '</a></p>' : '') + '</article>' +
     '<div class="dots" role="group" aria-label="學習卡片">' + u.cards.map((_, k) => '<button class="dot" type="button" data-act="card" data-i="' + k + '" aria-label="第 ' + (k + 1) + ' 張卡片"' + (k === i ? ' aria-current="true"' : '') + '></button>').join('') + '</div>' +
     '<p class="muted" style="text-align:center;margin:0">第 ' + (i + 1) + ' / ' + n + ' 張</p>' +
@@ -205,37 +242,33 @@ function learnHTML(u) {
     (i < n - 1 ? '<button class="btn" type="button" data-act="card" data-i="' + (i + 1) + '">下一張 →</button>' : '<button class="btn mint" type="button" data-act="learned">我懂了！去驗證 →</button>') + '</div>';
 }
 
-/* ---- 聆聽（選用）：單元有 listen 欄位時出現。先聽 NotebookLM 音檔抓大方向，再進學習卡片 ---- */
-const audioKey = u => u.listen.audio || u.id;
-function listenHTML(u) {
-  const ls = u.listen, key = audioKey(u), a = typeof Pack !== 'undefined' ? Pack.audioInfo(key) : null;
-  const share = themeUnits(u.theme).filter(x => x.listen && audioKey(x) === key);
-  return '<h2>🎧 先聽，再學</h2>' +
-    '<div id="audiobox" class="panel" style="margin:.4em 0 1em">' +
+/* ---- 聆聽：章（chapters）的 listen。先聽 NotebookLM 音檔抓大方向，再一節一節學 ---- */
+function listenBlock(ls, key, mark, nextHref, nextLabel) {
+  const a = typeof Pack !== 'undefined' ? Pack.audioInfo(key) : null;
+  return '<div id="audiobox" class="panel" data-key="' + esc(key) + '" style="margin:.4em 0 1em">' +
     (a ? '<p class="muted" style="margin:0">音檔準備中…</p>'
-       : '<p style="margin:0">這個單元還沒有音檔。照下面的來源和 prompt 到 NotebookLM 產生「語音摘要」，下載後命名為 <code>' + esc(key) + '.m4a</code>（或 .mp3、.wav），放進私人 repo 的 <code>audio/</code> 資料夾，再到 <a href="#/pack">私人課程包</a> 按「更新」。</p>') +
+       : '<p style="margin:0">這一章還沒有音檔。照下面的來源和 prompt 到 NotebookLM 產生「語音摘要」，下載後命名為 <code>' + esc(key) + '.m4a</code>（或 .mp3、.wav），放進私人 repo 的 <code>audio/</code> 資料夾，再到 <a href="#/pack">私人課程包</a> 按「更新」。</p>') +
     '</div>' +
-    (share.length > 1 ? '<p class="muted" style="margin-top:-.4em">這段音檔由 ' + share.map(x => x.n + '. ' + esc(x.title)).join('、') + ' 共用。</p>' : '') +
     '<h3>📚 這段音檔參考的內容</h3><p class="muted" style="margin-top:-.2em">在 NotebookLM 只勾選這些來源：</p>' +
     '<ul class="srclist">' + ls.sources.map(x => '<li>' + md(x).replace(/^<p>|<\/p>$/g, '') + '</li>').join('') + '</ul>' +
     '<h3>📝 NotebookLM 語音摘要 prompt</h3><p class="muted" style="margin-top:-.2em">在 Studio 點「語音摘要」旁的自訂，貼上這段：</p>' +
     codeHTML(ls.prompt, 'wrap') +
-    '<div class="row end" style="margin-top:12px"><button class="btn mint" type="button" data-act="listened">聽完了！去看卡片 →</button></div>';
+    '<div class="row end" style="margin-top:12px"><button class="btn mint" type="button" data-act="listened" data-mark="' + esc(mark) + '" data-go="' + esc(nextHref) + '">' + esc(nextLabel) + '</button></div>';
 }
-function audioTag(url) { return '<audio controls preload="metadata" src="' + url + '" style="width:100%"></audio>'; }
-async function mountListen(u) {
-  const box = $('#audiobox'), a = typeof Pack !== 'undefined' ? Pack.audioInfo(audioKey(u)) : null;
+function audioTag(url) { return '<audio controls preload="metadata" src="' + url + '" style="width:100%"></audio><p class="muted" style="margin:.4em 0 0;font-size:.85rem">已存在這台裝置，離線也能聽。</p>'; }
+async function mountListen(key) {
+  const box = $('#audiobox'), a = typeof Pack !== 'undefined' ? Pack.audioInfo(key) : null;
   if (!box || !a) return;
-  const url = await Pack.cachedAudio(audioKey(u));
+  const url = await Pack.cachedAudio(key);
   if (!$('#audiobox')) return;
-  if (url) { box.innerHTML = audioTag(url) + '<p class="muted" style="margin:.4em 0 0;font-size:.85rem">已存在這台裝置，離線也能聽。</p>'; return; }
-  box.innerHTML = '<p style="margin:0 0 .6em">音檔約 ' + (a.size / 1048576).toFixed(1) + ' MB，第一次要先下載到這台裝置。</p><button class="btn sm" type="button" data-act="audio-dl">⬇ 下載音檔</button>';
+  if (url) { box.innerHTML = audioTag(url); return; }
+  box.innerHTML = '<p style="margin:0 0 .6em">音檔約 ' + Math.max(0.1, a.size / 1048576).toFixed(1) + ' MB，第一次要先下載到這台裝置。</p><button class="btn sm" type="button" data-act="audio-dl">⬇ 下載音檔</button>';
 }
-async function downloadAudioUI(u, el) {
+async function downloadAudioUI(key, el) {
   el.disabled = true; el.textContent = '下載中…';
   try {
-    const url = await Pack.downloadAudio(audioKey(u));
-    const box = $('#audiobox'); if (box) box.innerHTML = audioTag(url) + '<p class="muted" style="margin:.4em 0 0;font-size:.85rem">已存在這台裝置，離線也能聽。</p>';
+    const url = await Pack.downloadAudio(key);
+    const box = $('#audiobox'); if (box) box.innerHTML = audioTag(url);
   } catch (e) { el.disabled = false; el.textContent = '⬇ 再試一次'; toast('下載失敗：' + e.message); }
 }
 
@@ -397,7 +430,7 @@ function badgesView() {
     return '<details class="tsect"><summary><span class="ttl">' + t.icon + ' ' + esc(t.title) + '</span><span class="muted">徽章 ' + TU.filter(u => U(u.id).badged).length + ' / ' + TU.length + '　⭐ ' + st + ' / ' + sm + (ok ? '　🎓' : '') + '</span></summary>' +
       (ok ? '<div class="callout"><strong>🎓 稱號：小博的得意門生</strong><br>你完成了這本書的所有單元，太厲害了！</div>' : '<div class="callout">' + TU.length + ' 個單元的徽章全部解鎖，就能獲得這本書的「小博的得意門生」稱號。</div>') +
       '<div class="scroll"><table class="prog" style="margin-top:12px"><thead><tr><th>單元</th><th>學習</th><th>驗證</th><th>實作</th><th>星星</th><th>徽章</th></tr></thead><tbody>' +
-      TU.map(u => { const x = U(u.id); const c = v => v ? '✔' : '—'; return '<tr><td><a href="#/u/' + u.id + '">' + u.icon + ' ' + u.n + '. ' + esc(u.title) + '</a></td><td>' + c(x.learn) + '</td><td>' + c(x.quizDone) + '</td><td>' + c(x.lab) + '</td><td>' + ustars(u) + '/' + umax(u) + '</td><td>' + (x.badged ? '<span aria-label="已解鎖">' + u.icon + '</span>' : '—') + '</td></tr>'; }).join('') +
+      TU.map(u => { const x = U(u.id); const c = v => v ? '✔' : '—'; return '<tr><td><a href="#/u/' + u.id + '">' + u.icon + ' ' + secNo(u) + '. ' + esc(u.title) + '</a></td><td>' + c(x.learn) + '</td><td>' + c(x.quizDone) + '</td><td>' + c(x.lab) + '</td><td>' + ustars(u) + '/' + umax(u) + '</td><td>' + (x.badged ? '<span aria-label="已解鎖">' + u.icon + '</span>' : '—') + '</td></tr>'; }).join('') +
       '</tbody></table></div></details>';
   };
   $('#app').innerHTML = '<section class="card"><h1>🏅 我的成就</h1>' +
@@ -514,8 +547,8 @@ document.addEventListener('click', e => {
     showModal('<h2>移除私人課程包？</h2><p>這台裝置上的課程包內容、音檔和 token 都會刪除（學習進度會保留）。之後可以重新下載。</p><div class="row" style="justify-content:center"><button class="btn sec" type="button" data-act="close">先不要</button><button class="btn" type="button" data-act="pack-clear-ok">確定移除</button></div>'); return;
   }
   if (act === 'pack-clear-ok') { Pack.clear(); closeModal(); location.hash = '#/'; location.reload(); return; }
-  if (act === 'audio-dl' && u) { downloadAudioUI(u, el); return; }
-  if (act === 'listened' && u) { markListened(u.id); toast('🎧 聽完了！來看卡片'); location.hash = '#/u/' + u.id + '/learn'; return; }
+  if (act === 'audio-dl') { const b = $('#audiobox'); if (b) downloadAudioUI(b.dataset.key, el); return; }
+  if (act === 'listened') { markListened(el.dataset.mark); toast('🎧 聽完了！開始學習'); location.hash = el.dataset.go; return; }
   if (act === 'card' && u) { LI[u.id] = +el.dataset.i; renderKeep(); return; }
   if (act === 'learned' && u) { U(u.id).learn = true; save(); toast('📖 學習完成！換驗證囉'); Mascot.say('很好！來看看你學會了多少。', 'cheer'); checkBadge(u); location.hash = '#/u/' + u.id + '/quiz'; return; }
   if (!u) return;

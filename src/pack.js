@@ -1,7 +1,7 @@
 /* ---------- 私人課程包：從私人 GitHub repo 讀取「書」，只存在這台裝置 ----------
    - 設定（repo、token）與課程包內容存在 localStorage；音檔存在 IndexedDB。
    - 這個檔案在 app.js 之前執行：先把已下載的書併進 THEMES / UNITS，app.js 就會照常長出書架、地圖與單元。
-   - 課程包 repo 的結構：content/<書>/theme.json、content/<書>/uNNN.json、audio/<名稱>.(m4a|mp3|wav|…)（音檔選用；單元的 listen.audio 寫名稱，沒寫就用單元 id）。 */
+   - 課程包 repo 的結構：content/<書>/theme.json、content/<書>/uNNN.json、audio/<名稱>.(m4a|mp3|wav|…)（音檔選用；章的 listen.audio 寫名稱，沒寫就用章 id）。 */
 const Pack = (() => {
   const KEY = 'bobo-pack-v1', CFG = 'bobo-pack-cfg', DB = 'bobo-pack-audio';
   const AUDIO_RE = /^audio\/([\w-]+)\.(m4a|mp3|wav|ogg|aac|webm|mp4)$/i;
@@ -48,7 +48,12 @@ const Pack = (() => {
         if (!Array.isArray(u.questions) || !u.questions.length) err.push(u.id + '：沒有題目');
         (u.questions || []).forEach((q, i) => { if (['choice', 'tf', 'fill'].indexOf(q.type) < 0) err.push(u.id + ' 第 ' + (i + 1) + ' 題：type 不對'); });
         if (!u.lab || typeof Labs === 'undefined' || !Labs[u.lab.type]) err.push(u.id + '：實作類型「' + (u.lab && u.lab.type) + '」不存在');
-        if (u.listen && (typeof u.listen.prompt !== 'string' || !Array.isArray(u.listen.sources))) err.push(u.id + '：listen 需要 sources（陣列）與 prompt（文字）');
+        (u.cards || []).forEach(c => { if (c.fig && !/^\s*<svg/i.test(c.fig)) err.push(u.id + '：卡片圖片必須是 SVG'); });
+      });
+      (t.chapters || []).forEach(c => {
+        if (!c.id || !c.title || !Array.isArray(c.units)) err.push('書 ' + t.id + ' 的章需要 id、title、units');
+        else c.units.forEach(x => { if (!TU.some(u => u.id === x)) err.push('章 ' + c.id + '：單元 ' + x + ' 不存在'); });
+        if (c.listen && (typeof c.listen.prompt !== 'string' || !Array.isArray(c.listen.sources))) err.push('章 ' + c.id + '：listen 需要 sources 與 prompt');
       });
       TU.forEach((u, i) => { if (!(u.n >= 1 && u.n <= 99) || (i && TU[i - 1].n === u.n)) err.push(u.id + '：n 必須是 1~99 且不重複'); });
     });

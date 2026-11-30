@@ -60,6 +60,18 @@ def validate(themes, pack=False):
         for v in t['videos']:
             if not v.get('title'): errors.append('%s：每支影片需要 title' % tw)
             elif not pack and not str(v.get('url', '')).startswith('http'): errors.append('%s：每支影片需要 title 與 url' % tw)
+        uids = {u.get('id') for u in t['_units']}; seen_c = {}
+        for c in t.get('chapters', []):
+            cw = '%s 的章 %s' % (tw, c.get('id', '?'))
+            if not (isinstance(c.get('id'), str) and re.fullmatch(r'[\w-]+', c['id']) and isinstance(c.get('no'), int) and c.get('title') and isinstance(c.get('units'), list) and c['units']): errors.append(cw + '：需要 id（英數字）、no（數字）、title、units'); continue
+            for x in c['units']:
+                if x not in uids: errors.append('%s：單元 %s 不存在' % (cw, x))
+                if x in seen_c: errors.append('%s：單元 %s 已經在章 %s 裡' % (cw, x, seen_c[x]))
+                seen_c[x] = c['id']
+            ls = c.get('listen')
+            if ls is not None:
+                if not (isinstance(ls, dict) and isinstance(ls.get('prompt'), str) and ls['prompt'].strip() and isinstance(ls.get('sources'), list) and ls['sources']): errors.append(cw + '：listen 需要 sources（至少一項）與 prompt')
+                elif 'audio' in ls and not re.fullmatch(r'[\w-]+', str(ls['audio'])): errors.append(cw + '：listen.audio 只能用英數字、底線、減號（對應 audio/<名稱>.m4a）')
         if 'labels' in t and not (isinstance(t['labels'], dict) and all(isinstance(v, (str, bool)) for v in t['labels'].values())): errors.append('%s：labels 必須是「名稱: 文字」的物件' % tw)
         if not t['_units']: errors.append('%s 沒有任何單元' % tw)
         for i, u in enumerate(t['_units'], 1):
@@ -76,11 +88,8 @@ def validate(themes, pack=False):
             if not re.fullmatch(r'u\d{1,3}', u['id']): errors.append('%s：id 必須是 u 加 1~3 位數字（後端同步只認這個格式）' % w)
             if 'video' in u and not (isinstance(u['video'], int) and 0 <= u['video'] < len(t['videos'])): errors.append('%s：video 必須是 theme.json 裡 videos 的索引' % w)
             if not u['cards']: errors.append('%s 沒有學習卡片' % w)
-            if 'listen' in u:
-                ls = u['listen']
-                if not (isinstance(ls, dict) and isinstance(ls.get('prompt'), str) and ls['prompt'].strip() and isinstance(ls.get('sources'), list) and ls['sources']):
-                    errors.append('%s：listen 需要 sources（至少一項）與 prompt' % w)
-                elif 'audio' in ls and not re.fullmatch(r'[\w-]+', str(ls['audio'])): errors.append('%s：listen.audio 只能用英數字、底線、減號（對應 audio/<名稱>.m4a）' % w)
+            for c in u['cards']:
+                if 'fig' in c and not (isinstance(c['fig'], str) and c['fig'].lstrip().startswith('<svg') and '<script' not in c['fig'].lower()): errors.append('%s：卡片「%s」的 fig 必須是 <svg> 開頭的 SVG，且不能有 script' % (w, c.get('t', '')))
             for c in u['cards']:
                 if not (isinstance(c.get('t'), str) and isinstance(c.get('body'), str)): errors.append('%s：卡片需要 t 與 body' % w)
             ch = []
@@ -152,8 +161,10 @@ def check_pack(base):
     for m in errors: print('✗ ' + m)
     if errors: raise SystemExit('課程包檢查失敗')
     n = sum(len(t['_units']) for t in themes)
-    ls = sum(1 for t in themes for u in t['_units'] if 'listen' in u)
-    print('pack OK (%d themes, %d units, %d with listen)' % (len(themes), n, ls))
+    ch = sum(len(t.get('chapters', [])) for t in themes)
+    fg = sum(1 for t in themes for u in t['_units'] for c in u['cards'] if 'fig' in c)
+    cards = sum(len(u['cards']) for t in themes for u in t['_units'])
+    print('pack OK (%d themes, %d chapters, %d units, figures %d / %d cards)' % (len(themes), ch, n, fg, cards))
 
 
 if __name__ == '__main__':
