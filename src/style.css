@@ -274,3 +274,4 @@ pre.code.wrap{white-space:pre-wrap;word-break:break-word;font-family:var(--font)
 .blk.plain{font-family:var(--font)}
 pre.code.wrap code{font-family:var(--font);background:none;color:inherit;padding:0}
 .blk.plain code{font-family:var(--font);word-break:normal;overflow-wrap:anywhere}
+.card.packcard{border:3px dashed var(--gold);background:var(--cream)}
