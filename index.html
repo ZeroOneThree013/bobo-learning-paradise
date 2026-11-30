@@ -281,6 +281,15 @@ button.pill.acct:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
 .tsect>summary .muted{font-weight:600;font-size:.9rem}
 .tsect>:not(summary){margin-left:16px;margin-right:16px}
 .tsect[open]{padding-bottom:12px}
+/* 聆聽分頁與私人課程包 */
+pre.code.wrap{white-space:pre-wrap;word-break:break-word;font-family:var(--font);font-size:.95rem;padding-top:36px}
+.srclist{margin:.2em 0 1em 1.2em;padding:0}
+.srclist li{margin:.25em 0}
+.fld{display:block;margin:8px 0;font-weight:700;font-size:.92rem}
+.fld input{display:block;width:100%;margin-top:4px;border:2px solid #d9e2f0;border-radius:10px;padding:8px 10px;background:#fff;font:inherit;font-weight:400}
+.blk.plain{font-family:var(--font)}
+pre.code.wrap code{font-family:var(--font);background:none;color:inherit;padding:0}
+.blk.plain code{font-family:var(--font);word-break:normal;overflow-wrap:anywhere}
 
 </style>
 </head>
@@ -290,7 +299,7 @@ button.pill.acct:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
 <header class="top" id="top"></header>
 <main id="app" tabindex="-1"></main>
 <div id="dock"></div>
-<footer class="desk">BoBo 學習樂園・內容整理自 <a href="https://www.youtube.com/@papayaclass" target="_blank" rel="noopener">PAPAYA 電腦教室</a>的影片與各主題的官方文件・<a href="#/about">關於與來源</a></footer>
+<footer class="desk">BoBo 學習樂園・每本書的內容來源請看<a href="#/about">關於與來源</a></footer>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js" onload="window.__katexReady&&window.__katexReady()" async></script>
 <script>
 const CONFIG = {
@@ -331,6 +340,139 @@ function legacyCopy(t) {
   } catch (e) { return false; }
 }
 
+/* ---------- 私人課程包：從私人 GitHub repo 讀取「書」，只存在這台裝置 ----------
+   - 設定（repo、token）與課程包內容存在 localStorage；音檔存在 IndexedDB。
+   - 這個檔案在 app.js 之前執行：先把已下載的書併進 THEMES / UNITS，app.js 就會照常長出書架、地圖與單元。
+   - 課程包 repo 的結構：content/<書>/theme.json、content/<書>/uNNN.json、audio/<名稱>.(m4a|mp3|wav|…)（音檔選用；單元的 listen.audio 寫名稱，沒寫就用單元 id）。 */
+const Pack = (() => {
+  const KEY = 'bobo-pack-v1', CFG = 'bobo-pack-cfg', DB = 'bobo-pack-audio';
+  const AUDIO_RE = /^audio\/([\w-]+)\.(m4a|mp3|wav|ogg|aac|webm|mp4)$/i;
+  const MIME = { m4a: 'audio/mp4', mp4: 'audio/mp4', mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', aac: 'audio/aac', webm: 'audio/webm' };
+  const get = k => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
+  const BUILTIN_THEMES = THEMES.map(t => t.id), BUILTIN_BASES = THEMES.map(t => t.idBase), BUILTIN_UNITS = UNITS.map(u => u.id);
+  let data = get(KEY);
+
+  /* 啟動時把已下載的書併進內建資料（id 與內建重複的一律略過，避免蓋掉公開的書） */
+  if (data && Array.isArray(data.themes) && Array.isArray(data.units)) {
+    data.themes.forEach(t => { if (BUILTIN_THEMES.indexOf(t.id) < 0) THEMES.push(Object.assign({}, t, { private: true })); });
+    data.units.filter(u => BUILTIN_UNITS.indexOf(u.id) < 0 && data.themes.some(t => t.id === u.theme))
+      .sort((a, b) => a.n - b.n).forEach(u => UNITS.push(u));
+    THEMES.sort((a, b) => (a.order || 99) - (b.order || 99));
+  }
+
+  /* ---- GitHub API ---- */
+  function cfg() { return get(CFG) || {}; }
+  async function gh(c, path, raw) {
+    const r = await fetch('https://api.github.com/repos/' + c.repo + path, {
+      headers: { Authorization: 'Bearer ' + c.token, Accept: raw ? 'application/vnd.github.raw' : 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' },
+      cache: 'no-store'
+    });
+    if (!r.ok) {
+      const why = { 401: 'token 無效或已過期', 403: 'token 沒有讀取這個 repo 的權限，或請求次數超過上限', 404: '找不到這個 repo（名稱打錯，或 token 沒有授權這個 repo）' }[r.status] || ('GitHub 回應 ' + r.status);
+      throw new Error(why);
+    }
+    return raw ? r : r.json();
+  }
+  const enc = p => p.split('/').map(encodeURIComponent).join('/');
+
+  /* ---- 檢查格式（規則同 build.py，網址可省略） ---- */
+  function check(themes, units) {
+    const err = [];
+    themes.forEach(t => {
+      ['id', 'order', 'icon', 'title', 'sub', 'idBase', 'intro', 'channel', 'videos', 'official'].forEach(k => { if (!(k in t)) err.push('書 ' + t.id + ' 缺少 ' + k); });
+      if (BUILTIN_THEMES.indexOf(t.id) >= 0) err.push('書 ' + t.id + ' 的 id 和內建的書重複');
+      if (BUILTIN_BASES.indexOf(t.idBase) >= 0 || t.idBase % 100 || t.idBase < 100 || t.idBase > 800) err.push('書 ' + t.id + ' 的 idBase 必須是沒用過的 100 的倍數');
+      const TU = units.filter(u => u.theme === t.id).sort((a, b) => a.n - b.n);
+      if (!TU.length) err.push('書 ' + t.id + ' 沒有單元');
+      TU.forEach(u => {
+        if (u.id !== 'u' + (t.idBase + u.n) || !/^u\d{1,3}$/.test(u.id)) err.push(u.id + '：id 必須是 u + (idBase + n)');
+        if (!Array.isArray(u.cards) || !u.cards.length) err.push(u.id + '：沒有學習卡片');
+        if (!Array.isArray(u.questions) || !u.questions.length) err.push(u.id + '：沒有題目');
+        (u.questions || []).forEach((q, i) => { if (['choice', 'tf', 'fill'].indexOf(q.type) < 0) err.push(u.id + ' 第 ' + (i + 1) + ' 題：type 不對'); });
+        if (!u.lab || typeof Labs === 'undefined' || !Labs[u.lab.type]) err.push(u.id + '：實作類型「' + (u.lab && u.lab.type) + '」不存在');
+        if (u.listen && (typeof u.listen.prompt !== 'string' || !Array.isArray(u.listen.sources))) err.push(u.id + '：listen 需要 sources（陣列）與 prompt（文字）');
+      });
+      TU.forEach((u, i) => { if (!(u.n >= 1 && u.n <= 99) || (i && TU[i - 1].n === u.n)) err.push(u.id + '：n 必須是 1~99 且不重複'); });
+    });
+    return err;
+  }
+
+  /* ---- 下載／更新課程包 ---- */
+  async function sync(c, onStep) {
+    const step = m => onStep && onStep(m);
+    step('連線到 GitHub…');
+    const info = await gh(c, '');
+    if (!info.private) throw new Error('這個 repo 是公開的。課程包必須放在 Private repo，請先到 GitHub 把它改成 Private。');
+    const ref = c.ref || info.default_branch;
+    const tree = await gh(c, '/git/trees/' + encodeURIComponent(ref) + '?recursive=1');
+    const files = (tree.tree || []).filter(f => f.type === 'blob');
+    const themePaths = files.filter(f => /^content\/[^/]+\/theme\.json$/.test(f.path));
+    const unitPaths = files.filter(f => /^content\/[^/]+\/u\d{1,3}\.json$/.test(f.path));
+    if (!themePaths.length) throw new Error('repo 裡找不到 content/<書>/theme.json');
+    const readJSON = async f => {
+      const r = await gh(c, '/contents/' + enc(f.path) + '?ref=' + encodeURIComponent(ref), true);
+      try { return JSON.parse(await r.text()); } catch (e) { throw new Error(f.path + ' 不是正確的 JSON'); }
+    };
+    const themes = [], units = [];
+    let k = 0; const total = themePaths.length + unitPaths.length;
+    for (const f of themePaths.concat(unitPaths)) {
+      step('下載內容 ' + (++k) + ' / ' + total);
+      const j = await readJSON(f), dir = f.path.split('/')[1];
+      if (/theme\.json$/.test(f.path)) { if (j.id !== dir) throw new Error(f.path + '：id 必須等於資料夾名稱'); themes.push(j); }
+      else units.push(Object.assign(j, { theme: dir }));
+    }
+    const err = check(themes, units);
+    if (err.length) throw new Error('課程包格式有問題：\n' + err.slice(0, 8).join('\n'));
+    const audio = {};
+    files.forEach(f => { const m = AUDIO_RE.exec(f.path); if (m) audio[m[1]] = { path: f.path, sha: f.sha, size: f.size }; });
+    const next = { repo: c.repo, ref, at: new Date().toISOString(), themes, units, audio };
+    localStorage.setItem(KEY, JSON.stringify(next));
+    return next;
+  }
+
+  /* ---- 音檔（IndexedDB 快取） ---- */
+  function idb() {
+    return new Promise((ok, no) => {
+      const r = indexedDB.open(DB, 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('a');
+      r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error);
+    });
+  }
+  async function idbDo(mode, fn) {
+    const db = await idb();
+    return new Promise((ok, no) => { const tx = db.transaction('a', mode), req = fn(tx.objectStore('a')); tx.oncomplete = () => { db.close(); ok(req && req.result); }; tx.onerror = () => { db.close(); no(tx.error); }; });
+  }
+  const audioKey = a => data.repo + ':' + a.path + ':' + a.sha;
+  const audioInfo = key => (data && data.audio && data.audio[key]) || null;
+  async function cachedAudio(key) {
+    const a = audioInfo(key); if (!a) return null;
+    try { const b = await idbDo('readonly', s => s.get(audioKey(a))); return b ? URL.createObjectURL(b) : null; } catch (e) { return null; }
+  }
+  async function downloadAudio(key) {
+    const a = audioInfo(key), c = cfg(); if (!a) throw new Error('找不到音檔 ' + key);
+    if (!c.token) throw new Error('請先在「私人課程包」設定 token');
+    const r = await gh(Object.assign({}, c, { repo: data.repo }), '/contents/' + enc(a.path) + '?ref=' + encodeURIComponent(data.ref), true);
+    const ext = a.path.split('.').pop().toLowerCase();
+    const blob = new Blob([await r.arrayBuffer()], { type: MIME[ext] || 'audio/mpeg' });
+    try {
+      await idbDo('readwrite', s => { const req = s.openCursor(); req.onsuccess = () => { const cur = req.result; if (!cur) return; if (String(cur.key).indexOf(data.repo + ':' + a.path + ':') === 0) cur.delete(); cur.continue(); }; return req; });
+      await idbDo('readwrite', s => s.put(blob, audioKey(a)));
+    } catch (e) { /* 空間不足時仍可播放這一次 */ }
+    return URL.createObjectURL(blob);
+  }
+
+  function clear() {
+    localStorage.removeItem(KEY); localStorage.removeItem(CFG);
+    try { indexedDB.deleteDatabase(DB); } catch (e) { }
+  }
+
+  return {
+    get data() { return data; }, cfg,
+    saveCfg(c) { localStorage.setItem(CFG, JSON.stringify(c)); },
+    sync, clear, audioInfo, cachedAudio, downloadAudio
+  };
+})();
+
 /* ---------- 實作元件（簡化模擬）：lab.type 對應 Labs.<type>，新增類型就在這裡加一個函式 ---------- */
 const Labs = {};
 const mkLines = (n, h) => Array.from({ length: n }, (_, i) => '<div class="ln' + (h && i === 0 ? ' h' : '') + '" style="height:' + (h && i === 0 ? 7 : 4) + 'px;margin:' + (h && i === 0 ? '0 0 8px' : '0 0 5px') + (i % 5 === 4 ? ';width:60%' : '') + '"></div>').join('');
@@ -340,8 +482,11 @@ Labs.sort = (root, u, api) => {
   // 預設答案是第 1 單元的；其他單元在 lab 資料加 "answer"（正確順序）與 "hint"（排錯時的提示）即可重用
   const right = u.lab.answer || [String.raw`\documentclass[11pt]{article}`, String.raw`\usepackage{geometry}`, String.raw`\begin{document}`, 'Hello, LaTeX!', String.raw`\end{document}`];
   let arr = u.lab.lines.slice();
+  // 標題與字型依書設定（theme.json 的 labels.sortTitle、labels.sortPlain）；非程式碼的書可用一般字型
+  const th = THEMES.find(t => t.id === u.theme) || {}, lb = th.labels || {};
+  const title = lb.sortTitle || '把程式行排成正確順序', plain = lb.sortPlain ? ' plain' : '';
   const draw = (msg) => {
-    root.innerHTML = '<div class="panel"><h3>把程式行排成正確順序</h3>' + arr.map((l, i) => '<div class="blk"><span class="grip" aria-hidden="true" title="拖曳排序">⠿</span><code>' + esc(l) + '</code><button type="button" data-m="-1" data-i="' + i + '" aria-label="上移"' + (i === 0 ? ' disabled' : '') + '>↑</button><button type="button" data-m="1" data-i="' + i + '" aria-label="下移"' + (i === arr.length - 1 ? ' disabled' : '') + '>↓</button></div>').join('') +
+    root.innerHTML = '<div class="panel"><h3>' + esc(title) + '</h3>' + arr.map((l, i) => '<div class="blk' + plain + '"><span class="grip" aria-hidden="true" title="拖曳排序">⠿</span><code>' + esc(l) + '</code><button type="button" data-m="-1" data-i="' + i + '" aria-label="上移"' + (i === 0 ? ' disabled' : '') + '>↑</button><button type="button" data-m="1" data-i="' + i + '" aria-label="下移"' + (i === arr.length - 1 ? ' disabled' : '') + '>↓</button></div>').join('') +
       '<div class="row" style="margin-top:10px"><button class="btn" type="button" id="chk">檢查順序</button></div><div id="msg" style="margin-top:10px">' + (msg || '') + '</div></div>';
     $$('.blk button', root).forEach(b => b.onclick = () => { const i = +b.dataset.i, j = i + +b.dataset.m;[arr[i], arr[j]] = [arr[j], arr[i]]; draw(); });
     // 拖曳排序（滑鼠與觸控皆可；↑↓ 按鈕保留給鍵盤使用）
@@ -671,6 +816,13 @@ const themeUnits = tid => UN.filter(u => u.theme === tid);
 const themeOf = u => themeById[u.theme];
 const videoOf = u => { const t = themeOf(u); return t.videos[u.video || 0] || t.videos[0]; };
 const byId = {}; UN.forEach(u => { byId[u.id] = u; });
+/* 每本書可在 theme.json 的 labels 覆寫介面用語；沒寫就用原本（影片＋官方文件）的說法 */
+const LABEL_DEFAULT = { sup: '官方補充', ref: '官方', cardLink: '官方怎麼說', sortTitle: '把程式行排成正確順序', learnTip: '有不懂的地方，點「官方怎麼說」看原文喔！', videos: '影片', official: '官方資料' };
+const L = (t, k) => ((t && t.labels) || {})[k] || LABEL_DEFAULT[k];
+const lnk = (u, t) => u ? '<a href="' + esc(u) + '" target="_blank" rel="noopener">' + esc(t) + '</a>' : esc(t);
+const LISTEN_KEY = 'bobo-listened';
+const listened = id => { try { return !!(JSON.parse(localStorage.getItem(LISTEN_KEY)) || {})[id]; } catch (e) { return false; } };
+function markListened(id) { try { const m = JSON.parse(localStorage.getItem(LISTEN_KEY)) || {}; m[id] = 1; localStorage.setItem(LISTEN_KEY, JSON.stringify(m)); } catch (e) { } }
 let cloud = 'off'; // off | loading | ok | fail
 
 const qid = (u, i) => u.id + '-q' + (i + 1);
@@ -756,9 +908,10 @@ function render(keepScroll) {
   renderTop();
   const app = $('#app');
   app.style.animation = 'none'; void app.offsetWidth; app.style.animation = '';
-  if (parts[0] === 'u' && byId[parts[1]]) unitView(byId[parts[1]], parts[2] || 'learn');
+  if (parts[0] === 'u' && byId[parts[1]]) unitView(byId[parts[1]], parts[2] || (byId[parts[1]].listen && !U(parts[1]).learn ? 'listen' : 'learn'));
   else if (parts[0] === 'badges') badgesView();
   else if (parts[0] === 'about') aboutView();
+  else if (parts[0] === 'pack') packView();
   else if (parts[0] === 't' && themeById[parts[1]]) mapView(themeById[parts[1]]);
   else themeHome();
   document.title = 'BoBo 學習樂園';
@@ -777,10 +930,10 @@ function mapView(t) {
     '<div class="crumb"><a href="#/">← 所有主題</a></div>' +
     '<section class="card hero"><img class="pic" src="' + MASCOT.happy + '" alt="小博（Bobo）揮手打招呼">' +
     '<div><h1>' + t.icon + ' ' + esc(t.title) + '</h1>' +
-    '<p>' + esc(t.intro) + '（目前共 ' + TU.length + ' 個單元），每個單元都有 <strong>📖 學習</strong>、<strong>✅ 驗證</strong>、<strong>🛠 實作</strong>，並對照 ' + esc(t.official.name) + '。</p>' +
+    '<p>' + esc(t.intro) + '（目前共 ' + TU.length + ' 個單元），每個單元都有 ' + (TU.some(u => u.listen) ? '<strong>🎧 聆聽</strong>、' : '') + '<strong>📖 學習</strong>、<strong>✅ 驗證</strong>、<strong>🛠 實作</strong>，並對照 ' + esc(t.official.name) + '。</p>' +
     '<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct + '" aria-label="整體進度"><i style="width:' + pct + '%"></i></div>' +
     '<p class="muted" style="margin:.4em 0 .9em">整體進度 ' + pct + '%　' + stat + '</p>' +
-    '<div class="row"><a class="btn" href="#/u/' + next.id + '">' + (pct === 0 ? '🚀 從第 1 單元開始' : '▶ 繼續：' + next.title) + '</a><a class="btn sec" href="#/about">關於與來源</a></div></div></section>' +
+    '<div class="row"><a class="btn" href="#/u/' + next.id + '">' + (pct === 0 ? '🚀 從第 ' + TU[0].n + ' 單元開始' : '▶ 繼續：' + next.title) + '</a><a class="btn sec" href="#/about">關於與來源</a></div></div></section>' +
     '<h2 style="margin:22px 4px 10px">🗺️ 學習地圖</h2><div class="grid">' +
     TU.map(u => {
       const x = U(u.id);
@@ -790,14 +943,14 @@ function mapView(t) {
         '<span class="stars">⭐ ' + ustars(u) + ' / ' + umax(u) + '</span>' +
         (unitDone(u) ? '<span class="medal" title="已獲得徽章" aria-label="已獲得徽章">' + u.icon + '</span>' : '') + '</a>';
     }).join('') + '</div>';
-  Mascot.say(pct === 0 ? '這是「' + t.title + '」的學習地圖，從第 1 單元開始吧！' : '歡迎回來！要不要接著學「' + next.title + '」？', 'happy');
+  Mascot.say(pct === 0 ? '這是「' + t.title + '」的學習地圖，從第 ' + TU[0].n + ' 單元開始吧！' : '歡迎回來！要不要接著學「' + next.title + '」？', 'happy');
 }
 
 function themeHome() {
   const card = t => {
     const TU = themeUnits(t.id), done = TU.filter(unitDone).length;
     const tot = TU.reduce((s, u) => s + ustars(u), 0), max = TU.reduce((s, u) => s + umax(u), 0);
-    return '<a class="card unit" href="#/t/' + t.id + '"><span class="ic" aria-hidden="true">' + t.icon + '</span><h3>' + esc(t.title) + '</h3><span class="muted" style="font-size:.9rem">' + esc(t.sub) + '</span>' +
+    return '<a class="card unit" href="#/t/' + t.id + '"><span class="ic" aria-hidden="true">' + t.icon + '</span><h3>' + esc(t.title) + (t.private ? ' <span class="sup">🔐 私人</span>' : '') + '</h3><span class="muted" style="font-size:.9rem">' + esc(t.sub) + '</span>' +
       '<span class="pips"><span class="pip on">' + TU.length + ' 個單元</span><span class="pip' + (done === TU.length ? ' on' : '') + '">已完成 ' + done + '</span></span><span class="stars">⭐ ' + tot + ' / ' + max + '</span></a>';
   };
   $('#app').innerHTML =
@@ -806,29 +959,32 @@ function themeHome() {
     '<p>我是智慧之書「小博」。每個主題都是一本書，裡面分成小單元，用 <strong>📖 學習</strong>、<strong>✅ 驗證</strong>、<strong>🛠 實作</strong> 三步驟學會它。先挑一本書吧！</p></div></section>' +
     '<h2 style="margin:22px 4px 10px">📚 主題書架</h2><div class="grid">' +
     THEMES.map(card).join('') +
-    '<div class="card unit" style="opacity:.75" aria-label="規劃中的主題"><span class="ic" aria-hidden="true">' + COMING.icon + '</span><h3>' + esc(COMING.title) + '</h3><span class="muted" style="font-size:.9rem">' + esc(COMING.sub) + '</span><span class="pips"><span class="pip">規劃中</span></span></div></div>';
+    '<div class="card unit" style="opacity:.75" aria-label="規劃中的主題"><span class="ic" aria-hidden="true">' + COMING.icon + '</span><h3>' + esc(COMING.title) + '</h3><span class="muted" style="font-size:.9rem">' + esc(COMING.sub) + '</span><span class="pips"><span class="pip">規劃中</span></span></div></div>' +
+    '<p class="muted" style="margin:14px 4px 0;font-size:.9rem"><a href="#/pack">🔐 私人課程包</a>：把只給自己看的書，從私人 GitHub repo 下載到這台裝置。</p>';
   Mascot.say('嗨！我是小博，今天想翻開哪一本書？', 'happy');
 }
 
 /* ---------- 單元頁 ---------- */
 function unitView(u, tab) {
-  if (['learn', 'quiz', 'lab'].indexOf(tab) < 0) tab = 'learn';
+  if (['learn', 'quiz', 'lab'].concat(u.listen ? ['listen'] : []).indexOf(tab) < 0) tab = 'learn';
   const x = U(u.id), i = unitIdx(u.id);
   const TU = themeUnits(u.theme), ti = TU.indexOf(u), prev = TU[ti - 1], next = TU[ti + 1], th = themeOf(u), vd = videoOf(u);
-  const tabs = [['learn', '📖 學習', x.learn], ['quiz', '✅ 驗證', x.quizDone], ['lab', '🛠 實作', x.lab]];
+  const tabs = (u.listen ? [['listen', '🎧 聆聽', listened(u.id)]] : []).concat([['learn', '📖 學習', x.learn], ['quiz', '✅ 驗證', x.quizDone], ['lab', '🛠 實作', x.lab]]);
   let body = '';
-  if (tab === 'learn') body = learnHTML(u);
+  if (tab === 'listen') body = listenHTML(u);
+  else if (tab === 'learn') body = learnHTML(u);
   else if (tab === 'quiz') body = quizHTML(u);
   else body = labFrameHTML(u);
   $('#app').innerHTML =
-    '<div class="crumb"><a href="#/t/' + u.theme + '">← 學習地圖</a><span class="muted">單元 ' + u.n + ' / ' + TU.length + '</span><span class="sp"></span>' +
+    '<div class="crumb"><a href="#/t/' + u.theme + '">← 學習地圖</a><span class="muted">單元 ' + u.n + (TU[TU.length - 1].n === TU.length ? ' / ' + TU.length : '') + '</span><span class="sp"></span>' +
     (prev ? '<a class="btn sec sm" href="#/u/' + prev.id + '">← 上一單元</a>' : '') + (next ? '<a class="btn sec sm" href="#/u/' + next.id + '">下一單元 →</a>' : '') + '</div>' +
     '<section class="card"><h1>' + u.icon + ' ' + u.n + '. ' + esc(u.title) + '</h1><p class="muted" style="margin-top:-.2em">' + esc(u.sub) + '</p>' +
     '<div class="tabs" role="tablist">' + tabs.map(t => '<a class="tab" role="tab" href="#/u/' + u.id + '/' + t[0] + '"' + (t[0] === tab ? ' aria-current="page"' : '') + '>' + t[1] + (t[2] ? '<span class="done">完成</span>' : '') + '</a>').join('') + '</div>' +
     '<div id="tabbody">' + body + '</div>' +
-    '<p class="muted" style="margin-top:18px;font-size:.85rem">內容整理自影片《<a href="' + vd.url + '" target="_blank" rel="noopener">' + esc(vd.title) + '</a>》（' + esc(th.channel.name) + '），並對照 ' + esc(th.official.name) + '補充。</p></section>';
+    '<p class="muted" style="margin-top:18px;font-size:.85rem">' + (th.credit ? esc(th.credit).replace('{video}', lnk(vd.url, vd.title)) : '內容整理自影片《' + lnk(vd.url, vd.title) + '》（' + esc(th.channel.name) + '），並對照 ' + esc(th.official.name) + '補充。') + '</p></section>';
   if (tab === 'learn') hydrateMath();
-  if (tab === 'learn') Mascot.say('有不懂的地方，點「官方怎麼說」看原文喔！', 'happy');
+  if (tab === 'learn') Mascot.say(L(th, 'learnTip'), 'happy');
+  if (tab === 'listen') { mountListen(u); Mascot.say('先聽音檔抓大方向，再去翻卡片，印象會更深！', 'happy'); }
   if (tab === 'quiz' && Q && Q.uid === u.id && Q.i === 0 && Q.phase === 'ask') Mascot.say('準備好了嗎？慢慢想，小博在旁邊。', 'happy');
   if (tab === 'lab') { mountLab(u); }
 }
@@ -836,19 +992,84 @@ function unitView(u, tab) {
 /* ---- 學習 ---- */
 function learnHTML(u) {
   const n = u.cards.length, i = Math.min(LI[u.id] || 0, n - 1), c = u.cards[i];
-  const title = c.sup ? c.t.replace(/^官方補充：/, '') : c.t;
-  return '<article aria-live="polite"><h2>' + esc(title) + (c.sup ? '<span class="sup">官方補充</span>' : '') + '</h2>' + md(c.body) + (c.code ? codeHTML(c.code) : '') + vizHTML(u.id, i) +
-    (c.url ? '<p><a class="btn sec sm" target="_blank" rel="noopener" href="' + c.url + '">🔎 ' + esc(c.label || '官方怎麼說') + '</a></p>' : '') + '</article>' +
+  const th = themeOf(u), title = c.sup ? c.t.replace(/^(官方)?補充：/, '') : c.t;
+  return '<article aria-live="polite"><h2>' + esc(title) + (c.sup ? '<span class="sup">' + esc(L(th, 'sup')) + '</span>' : '') + '</h2>' + md(c.body) + (c.code ? codeHTML(c.code) : '') + vizHTML(u.id, i) +
+    (c.url ? '<p><a class="btn sec sm" target="_blank" rel="noopener" href="' + c.url + '">🔎 ' + esc(c.label || L(th, 'cardLink')) + '</a></p>' : '') + '</article>' +
     '<div class="dots" role="group" aria-label="學習卡片">' + u.cards.map((_, k) => '<button class="dot" type="button" data-act="card" data-i="' + k + '" aria-label="第 ' + (k + 1) + ' 張卡片"' + (k === i ? ' aria-current="true"' : '') + '></button>').join('') + '</div>' +
     '<p class="muted" style="text-align:center;margin:0">第 ' + (i + 1) + ' / ' + n + ' 張</p>' +
     '<div class="row end" style="margin-top:12px">' + (i > 0 ? '<button class="btn sec" type="button" data-act="card" data-i="' + (i - 1) + '">← 上一張</button>' : '') +
     (i < n - 1 ? '<button class="btn" type="button" data-act="card" data-i="' + (i + 1) + '">下一張 →</button>' : '<button class="btn mint" type="button" data-act="learned">我懂了！去驗證 →</button>') + '</div>';
 }
 
+/* ---- 聆聽（選用）：單元有 listen 欄位時出現。先聽 NotebookLM 音檔抓大方向，再進學習卡片 ---- */
+const audioKey = u => u.listen.audio || u.id;
+function listenHTML(u) {
+  const ls = u.listen, key = audioKey(u), a = typeof Pack !== 'undefined' ? Pack.audioInfo(key) : null;
+  const share = themeUnits(u.theme).filter(x => x.listen && audioKey(x) === key);
+  return '<h2>🎧 先聽，再學</h2>' +
+    '<div id="audiobox" class="panel" style="margin:.4em 0 1em">' +
+    (a ? '<p class="muted" style="margin:0">音檔準備中…</p>'
+       : '<p style="margin:0">這個單元還沒有音檔。照下面的來源和 prompt 到 NotebookLM 產生「語音摘要」，下載後命名為 <code>' + esc(key) + '.m4a</code>（或 .mp3、.wav），放進私人 repo 的 <code>audio/</code> 資料夾，再到 <a href="#/pack">私人課程包</a> 按「更新」。</p>') +
+    '</div>' +
+    (share.length > 1 ? '<p class="muted" style="margin-top:-.4em">這段音檔由 ' + share.map(x => x.n + '. ' + esc(x.title)).join('、') + ' 共用。</p>' : '') +
+    '<h3>📚 這段音檔參考的內容</h3><p class="muted" style="margin-top:-.2em">在 NotebookLM 只勾選這些來源：</p>' +
+    '<ul class="srclist">' + ls.sources.map(x => '<li>' + md(x).replace(/^<p>|<\/p>$/g, '') + '</li>').join('') + '</ul>' +
+    '<h3>📝 NotebookLM 語音摘要 prompt</h3><p class="muted" style="margin-top:-.2em">在 Studio 點「語音摘要」旁的自訂，貼上這段：</p>' +
+    codeHTML(ls.prompt, 'wrap') +
+    '<div class="row end" style="margin-top:12px"><button class="btn mint" type="button" data-act="listened">聽完了！去看卡片 →</button></div>';
+}
+function audioTag(url) { return '<audio controls preload="metadata" src="' + url + '" style="width:100%"></audio>'; }
+async function mountListen(u) {
+  const box = $('#audiobox'), a = typeof Pack !== 'undefined' ? Pack.audioInfo(audioKey(u)) : null;
+  if (!box || !a) return;
+  const url = await Pack.cachedAudio(audioKey(u));
+  if (!$('#audiobox')) return;
+  if (url) { box.innerHTML = audioTag(url) + '<p class="muted" style="margin:.4em 0 0;font-size:.85rem">已存在這台裝置，離線也能聽。</p>'; return; }
+  box.innerHTML = '<p style="margin:0 0 .6em">音檔約 ' + (a.size / 1048576).toFixed(1) + ' MB，第一次要先下載到這台裝置。</p><button class="btn sm" type="button" data-act="audio-dl">⬇ 下載音檔</button>';
+}
+async function downloadAudioUI(u, el) {
+  el.disabled = true; el.textContent = '下載中…';
+  try {
+    const url = await Pack.downloadAudio(audioKey(u));
+    const box = $('#audiobox'); if (box) box.innerHTML = audioTag(url) + '<p class="muted" style="margin:.4em 0 0;font-size:.85rem">已存在這台裝置，離線也能聽。</p>';
+  } catch (e) { el.disabled = false; el.textContent = '⬇ 再試一次'; toast('下載失敗：' + e.message); }
+}
+
+/* ---------- 私人課程包設定 ---------- */
+function packView() {
+  const c = Pack.cfg(), d = Pack.data;
+  const books = d ? d.themes.map(t => t.icon + ' ' + esc(t.title) + '（' + d.units.filter(u => u.theme === t.id).length + ' 個單元）').join('、') : '';
+  $('#app').innerHTML = '<div class="crumb"><a href="#/">← 所有主題</a></div><section class="card"><h1>🔐 私人課程包</h1>' +
+    '<p>只給自己看的書放在<strong>私人</strong> GitHub repo，這裡用唯讀 token 把它下載到這台裝置。內容、token 和音檔都只存在這個瀏覽器，不會出現在公開網站。</p>' +
+    (d ? '<div class="callout"><strong>目前的課程包</strong>：' + esc(d.repo) + '<br>' + books + '<br>音檔 ' + Object.keys(d.audio || {}).length + ' 個・更新於 ' + esc(new Date(d.at).toLocaleString('zh-TW')) + '</div>' : '') +
+    '<div class="panel" style="margin-top:14px"><label class="fld">Repo（擁有者/名稱）<input id="pk-repo" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="帳號/私人repo名稱" value="' + esc(c.repo || '') + '"></label>' +
+    '<label class="fld">Token（fine-grained，只讀這個 repo）<input id="pk-token" type="password" autocomplete="off" placeholder="github_pat_…" value="' + esc(c.token || '') + '"></label>' +
+    '<label class="fld">分支（可空白，預設主分支）<input id="pk-ref" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" value="' + esc(c.ref || '') + '"></label>' +
+    '<div class="row" style="margin-top:10px"><button class="btn" type="button" data-act="pack-sync">' + (d ? '🔄 更新課程包' : '⬇ 下載課程包') + '</button>' + (d || c.repo ? '<button class="btn sec" type="button" data-act="pack-clear">移除課程包與 token</button>' : '') + '</div>' +
+    '<div id="pk-msg" style="margin-top:10px"></div></div>' +
+    '<h2 style="margin-top:20px">怎麼建立 token</h2><p>GitHub → Settings → Developer settings → Personal access tokens → <strong>Fine-grained tokens</strong> → Generate new token：Repository access 選 <strong>Only select repositories</strong> 並只勾課程包 repo；Permissions 的 <strong>Contents</strong> 設為 <strong>Read-only</strong>。手機遺失時，到同一頁把 token 刪掉即可。</p>' +
+    '<p class="muted">學習進度和其他書一樣存在這個瀏覽器；移除課程包不會刪掉進度。</p></section>';
+  Mascot.say('私人的書只會放在你的裝置上喔！', 'happy');
+}
+async function packSyncUI(el) {
+  const c = { repo: ($('#pk-repo').value || '').trim().replace(/^https?:\/\/github\.com\//, '').replace(/\.git$|\/$/g, ''), token: ($('#pk-token').value || '').trim(), ref: ($('#pk-ref').value || '').trim() };
+  const msg = $('#pk-msg'), show = (h, cls) => { msg.innerHTML = '<div class="' + (cls || 'callout') + '">' + h + '</div>'; };
+  if (!/^[\w.-]+\/[\w.-]+$/.test(c.repo)) { show('Repo 格式是「擁有者/名稱」，例如 帳號/私人repo名稱', 'warnbox'); return; }
+  if (!c.token) { show('請貼上 token', 'warnbox'); return; }
+  el.disabled = true;
+  try {
+    await Pack.sync(c, m => show(esc(m)));
+    Pack.saveCfg(c);
+    show('✔ 完成！重新整理後書架會出現新的書…', 'okbox');
+    setTimeout(() => { location.hash = '#/'; location.reload(); }, 900);
+  } catch (e) { el.disabled = false; show(esc(e.message).replace(/\n/g, '<br>'), 'warnbox'); }
+}
+
 /* ---- 驗證 ---- */
 function newQ(uid) { return { uid, i: 0, res: [], phase: 'ask', tries: 0, hint: false, hintN: 0, msg: '', last: null, stars: 0 }; }
 function officialBtns(u) {
-  return (u.official || []).slice(0, 3).map(o => '<a class="btn sec sm" target="_blank" rel="noopener" href="' + o.url + '">🔎 官方：' + esc(o.label) + '</a>').join(' ');
+  const pre = L(themeOf(u), 'ref');
+  return (u.official || []).filter(o => o.url).slice(0, 3).map(o => '<a class="btn sec sm" target="_blank" rel="noopener" href="' + esc(o.url) + '">🔎 ' + esc(pre) + '：' + esc(o.label) + '</a>').join(' ');
 }
 function quizHTML(u) {
   if (!Q || Q.uid !== u.id) Q = newQ(u.id);
@@ -986,13 +1207,13 @@ function badgesView() {
 }
 function aboutView() {
   const st = { off: '目前使用內建題庫（尚未設定雲端題庫）', loading: '正在連線雲端題庫…', ok: '已載入雲端題庫（Google Sheet）', fail: '雲端題庫連線失敗，已自動改用內建題庫' }[cloud];
-  const lnk = (u, t) => '<a href="' + u + '" target="_blank" rel="noopener">' + esc(t) + '</a>';
-  const srcHTML = t => '<div class="tl"><p><strong>' + t.icon + ' ' + esc(t.title) + '</strong></p><p><strong>影片：</strong>' + t.videos.map(v => lnk(v.url, v.title)).join('<br>') +
-    '<br>頻道：' + lnk(t.channel.url, t.channel.name) + '</p><p><strong>官方資料：</strong>' + lnk(t.official.url, t.official.name) + '（各單元附對應頁面）</p></div>';
+  const srcHTML = t => '<div class="tl"><p><strong>' + t.icon + ' ' + esc(t.title) + (t.private ? '（🔐 私人課程包，只存在這台裝置）' : '') + '</strong></p><p><strong>' + esc(L(t, 'videos')) + '：</strong>' + t.videos.map(v => lnk(v.url, v.title)).join('<br>') +
+    '<br>' + (t.channel.url ? '頻道：' : '') + lnk(t.channel.url, t.channel.name) + '</p><p><strong>' + esc(L(t, 'official')) + '：</strong>' + lnk(t.official.url, t.official.name) + '</p></div>';
   $('#app').innerHTML = '<section class="card"><h1>ℹ️ 關於與來源</h1>' +
     '<p>BoBo 學習樂園是一個「學習 → 驗證 → 實作」的互動學習平台，目前有 ' + THEMES.length + ' 本書。作為作業作品，它是單一 <code>index.html</code>，用 Vibe Coding（和 AI 反覆討論與修改）完成。</p>' +
     '<h2>內容來源</h2>' + THEMES.map(srcHTML).join('') +
-    '<p>所有學習卡片與題目，都是參考上述影片後用自己的話重新整理，並對照各主題的官方文件補充（標示「官方補充」的部分）。這不是官方教材，也沒有重製影片逐字稿；完整內容請看原影片與官方文件。</p>' +
+    '<p>所有學習卡片與題目，都是參考上述影片後用自己的話重新整理，並對照各主題的官方文件或參考資料補充（標示「官方補充」或「補充」的部分）。這不是官方教材，也沒有重製影片逐字稿；完整內容請看原影片與官方文件。</p>' +
+    '<h2>🔐 私人課程包</h2><p>只給自己看的書（例如課堂筆記）可以放在私人 GitHub repo，再到 <a href="#/pack">私人課程包</a> 下載到這台裝置。內容不會出現在這個公開網站裡。</p>' +
     '<h2>吉祥物</h2><p>智慧之書——小博（Bobo）的圖片由 AI 生成：主角由 Gemini 生成，慶祝、安慰、思考三種表情由 ChatGPT 依主角延伸。</p>' +
     '<h2>題庫狀態</h2><p>' + st + '。雲端題庫連線失敗或逾時（約 5 秒）時，會自動使用內建的 ' + UN.reduce((s, u) => s + u.questions.length, 0) + ' 題。</p>' +
     '<h2>📱 加到手機主畫面</h2><p>Android（Chrome）：右上角選單 ⋮ → 「安裝應用程式」或「加到主畫面」。iPhone（Safari）：下方分享按鈕 → 「加入主畫面」。之後就能像 App 一樣從主畫面開啟。</p>' +
@@ -1084,6 +1305,13 @@ document.addEventListener('click', e => {
     })();
     return;
   }
+  if (act === 'pack-sync') { packSyncUI(el); return; }
+  if (act === 'pack-clear') {
+    showModal('<h2>移除私人課程包？</h2><p>這台裝置上的課程包內容、音檔和 token 都會刪除（學習進度會保留）。之後可以重新下載。</p><div class="row" style="justify-content:center"><button class="btn sec" type="button" data-act="close">先不要</button><button class="btn" type="button" data-act="pack-clear-ok">確定移除</button></div>'); return;
+  }
+  if (act === 'pack-clear-ok') { Pack.clear(); closeModal(); location.hash = '#/'; location.reload(); return; }
+  if (act === 'audio-dl' && u) { downloadAudioUI(u, el); return; }
+  if (act === 'listened' && u) { markListened(u.id); toast('🎧 聽完了！來看卡片'); location.hash = '#/u/' + u.id + '/learn'; return; }
   if (act === 'card' && u) { LI[u.id] = +el.dataset.i; renderKeep(); return; }
   if (act === 'learned' && u) { U(u.id).learn = true; save(); toast('📖 學習完成！換驗證囉'); Mascot.say('很好！來看看你學會了多少。', 'cheer'); checkBadge(u); location.hash = '#/u/' + u.id + '/quiz'; return; }
   if (!u) return;

@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
-"""把 src/ content/ assets/ 打包成根目錄的單一 index.html。用法：python3 build.py"""
-import base64, glob, json, os, re
+"""把 src/ content/ assets/ 打包成根目錄的單一 index.html。
+用法：
+  python3 build.py                     打包（含資料檢查）
+  python3 build.py --check-pack <資料夾>  只檢查私人課程包（例如 ../nlp-course-pack），不打包"""
+import base64, glob, json, os, re, sys
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 P = lambda *a: os.path.join(ROOT, *a)
-JS_FILES = ['core', 'labs', 'viz', 'app', 'account']
+JS_FILES = ['core', 'pack', 'labs', 'viz', 'app', 'account']
 THEME_KEYS = ('id', 'order', 'icon', 'title', 'sub', 'idBase', 'intro', 'channel', 'videos', 'official')
 UNIT_KEYS = ('id', 'n', 'icon', 'title', 'sub', 'official', 'cards', 'questions', 'lab')
 
@@ -23,14 +26,16 @@ def js(obj):
     return json.dumps(obj, ensure_ascii=False)
 
 
-def load_themes():
-    """讀取 content/<主題>/theme.json 與該主題的 u*.json，依 theme.json 的 order 排序。"""
+def load_themes(base=None):
+    """讀取 <base>/content/<主題>/theme.json 與該主題的 u*.json，依 theme.json 的 order 排序。base 預設是本專案。"""
+    base = base or ROOT
+    load = lambda p: json.load(open(p, encoding='utf-8'))
     themes = []
-    for tp in glob.glob(P('content', '*', 'theme.json')):
+    for tp in glob.glob(os.path.join(base, 'content', '*', 'theme.json')):
         d = os.path.basename(os.path.dirname(tp))
-        theme = json.loads(read('content/%s/theme.json' % d))
+        theme = load(tp)
         theme['_dir'] = d
-        units = [json.loads(read(os.path.relpath(p, ROOT))) for p in glob.glob(P('content', d, 'u*.json'))]
+        units = [load(p) for p in glob.glob(os.path.join(base, 'content', d, 'u*.json'))]
         units.sort(key=lambda u: u.get('n', 0))
         theme['_units'] = units
         themes.append(theme)
@@ -38,8 +43,9 @@ def load_themes():
     return themes
 
 
-def validate(themes):
-    """檢查主題與單元資料格式。errors 會讓打包失敗，warnings 只提醒。"""
+def validate(themes, pack=False):
+    """檢查主題與單元資料格式。errors 會讓打包失敗，warnings 只提醒。
+    pack=True 是私人課程包：影片與官方資料的網址可以省略。"""
     errors, warns = [], []
     labs = set(re.findall(r'^Labs\.(\w+) =', read('src/labs.js'), re.M))
     seen_ids = {}
@@ -52,19 +58,29 @@ def validate(themes):
         if not isinstance(t['idBase'], int) or t['idBase'] < 0 or t['idBase'] % 100: errors.append('%s：idBase 必須是 0、100、200… 的整數' % tw)
         if not t['videos']: errors.append('%s：videos 至少要有一支影片' % tw)
         for v in t['videos']:
-            if not (v.get('title') and str(v.get('url', '')).startswith('http')): errors.append('%s：每支影片需要 title 與 url' % tw)
+            if not v.get('title'): errors.append('%s：每支影片需要 title' % tw)
+            elif not pack and not str(v.get('url', '')).startswith('http'): errors.append('%s：每支影片需要 title 與 url' % tw)
+        if 'labels' in t and not (isinstance(t['labels'], dict) and all(isinstance(v, (str, bool)) for v in t['labels'].values())): errors.append('%s：labels 必須是「名稱: 文字」的物件' % tw)
         if not t['_units']: errors.append('%s 沒有任何單元' % tw)
         for i, u in enumerate(t['_units'], 1):
             exp = 'u%d' % (t['idBase'] + i)
             w = u.get('id', '?')
             miss = [k for k in UNIT_KEYS if k not in u]
             if miss: errors.append('%s 缺少欄位：%s' % (w, ', '.join(miss))); continue
-            if u['n'] != i or u['id'] != exp: errors.append('%s：這個主題第 %d 個單元的 id 必須是 %s、n 必須是 %d（id = u + idBase + n）' % (w, i, exp, i))
+            if pack:   # 私人課程包可以跳號（照大綱先做重點單元），但 id 仍須等於 u + idBase + n
+                if not (isinstance(u['n'], int) and 1 <= u['n'] <= 99 and u['id'] == 'u%d' % (t['idBase'] + u['n'])): errors.append('%s：n 必須是 1~99，且 id = u + idBase + n' % w)
+                elif sum(1 for x in t['_units'] if x.get('n') == u['n']) > 1: errors.append('%s：n 重複' % w)
+            elif u['n'] != i or u['id'] != exp: errors.append('%s：這個主題第 %d 個單元的 id 必須是 %s、n 必須是 %d（id = u + idBase + n）' % (w, i, exp, i))
             if u['id'] in seen_ids: errors.append('%s：id 與主題 %s 重複' % (w, seen_ids[u['id']]))
             seen_ids[u['id']] = t['_dir']
             if not re.fullmatch(r'u\d{1,3}', u['id']): errors.append('%s：id 必須是 u 加 1~3 位數字（後端同步只認這個格式）' % w)
             if 'video' in u and not (isinstance(u['video'], int) and 0 <= u['video'] < len(t['videos'])): errors.append('%s：video 必須是 theme.json 裡 videos 的索引' % w)
             if not u['cards']: errors.append('%s 沒有學習卡片' % w)
+            if 'listen' in u:
+                ls = u['listen']
+                if not (isinstance(ls, dict) and isinstance(ls.get('prompt'), str) and ls['prompt'].strip() and isinstance(ls.get('sources'), list) and ls['sources']):
+                    errors.append('%s：listen 需要 sources（至少一項）與 prompt' % w)
+                elif 'audio' in ls and not re.fullmatch(r'[\w-]+', str(ls['audio'])): errors.append('%s：listen.audio 只能用英數字、底線、減號（對應 audio/<名稱>.m4a）' % w)
             for c in u['cards']:
                 if not (isinstance(c.get('t'), str) and isinstance(c.get('body'), str)): errors.append('%s：卡片需要 t 與 body' % w)
             ch = []
@@ -122,5 +138,24 @@ def main():
     print('built index.html (%d bytes, %d themes, %d units)' % (len(out.encode('utf-8')), len(meta), len(units)))
 
 
+def check_pack(base):
+    """檢查私人課程包；同時確認它和本專案內建的書沒有 id、idBase 衝突。"""
+    themes = load_themes(os.path.abspath(base))
+    if not themes: raise SystemExit('✗ %s 裡找不到 content/<書>/theme.json' % base)
+    errors, warns = validate(themes, pack=True)
+    built = load_themes()
+    bid = {t['id'] for t in built}; bbase = {t['idBase'] for t in built}
+    for t in themes:
+        if t['id'] in bid: errors.append('書 %s：id 和內建的書重複' % t['id'])
+        if t.get('idBase') in bbase: errors.append('書 %s：idBase %s 已被內建的書使用' % (t['id'], t.get('idBase')))
+    for m in warns: print('⚠ ' + m)
+    for m in errors: print('✗ ' + m)
+    if errors: raise SystemExit('課程包檢查失敗')
+    n = sum(len(t['_units']) for t in themes)
+    ls = sum(1 for t in themes for u in t['_units'] if 'listen' in u)
+    print('pack OK (%d themes, %d units, %d with listen)' % (len(themes), n, ls))
+
+
 if __name__ == '__main__':
-    main()
+    if len(sys.argv) == 3 and sys.argv[1] == '--check-pack': check_pack(sys.argv[2])
+    else: main()

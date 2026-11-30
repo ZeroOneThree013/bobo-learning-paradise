@@ -7,8 +7,11 @@ Labs.sort = (root, u, api) => {
   // 預設答案是第 1 單元的；其他單元在 lab 資料加 "answer"（正確順序）與 "hint"（排錯時的提示）即可重用
   const right = u.lab.answer || [String.raw`\documentclass[11pt]{article}`, String.raw`\usepackage{geometry}`, String.raw`\begin{document}`, 'Hello, LaTeX!', String.raw`\end{document}`];
   let arr = u.lab.lines.slice();
+  // 標題與字型依書設定（theme.json 的 labels.sortTitle、labels.sortPlain）；非程式碼的書可用一般字型
+  const th = THEMES.find(t => t.id === u.theme) || {}, lb = th.labels || {};
+  const title = lb.sortTitle || '把程式行排成正確順序', plain = lb.sortPlain ? ' plain' : '';
   const draw = (msg) => {
-    root.innerHTML = '<div class="panel"><h3>把程式行排成正確順序</h3>' + arr.map((l, i) => '<div class="blk"><span class="grip" aria-hidden="true" title="拖曳排序">⠿</span><code>' + esc(l) + '</code><button type="button" data-m="-1" data-i="' + i + '" aria-label="上移"' + (i === 0 ? ' disabled' : '') + '>↑</button><button type="button" data-m="1" data-i="' + i + '" aria-label="下移"' + (i === arr.length - 1 ? ' disabled' : '') + '>↓</button></div>').join('') +
+    root.innerHTML = '<div class="panel"><h3>' + esc(title) + '</h3>' + arr.map((l, i) => '<div class="blk' + plain + '"><span class="grip" aria-hidden="true" title="拖曳排序">⠿</span><code>' + esc(l) + '</code><button type="button" data-m="-1" data-i="' + i + '" aria-label="上移"' + (i === 0 ? ' disabled' : '') + '>↑</button><button type="button" data-m="1" data-i="' + i + '" aria-label="下移"' + (i === arr.length - 1 ? ' disabled' : '') + '>↓</button></div>').join('') +
       '<div class="row" style="margin-top:10px"><button class="btn" type="button" id="chk">檢查順序</button></div><div id="msg" style="margin-top:10px">' + (msg || '') + '</div></div>';
     $$('.blk button', root).forEach(b => b.onclick = () => { const i = +b.dataset.i, j = i + +b.dataset.m;[arr[i], arr[j]] = [arr[j], arr[i]]; draw(); });
     // 拖曳排序（滑鼠與觸控皆可；↑↓ 按鈕保留給鍵盤使用）

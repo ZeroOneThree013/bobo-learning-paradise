@@ -265,3 +265,12 @@ button.pill.acct:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
 .tsect>summary .muted{font-weight:600;font-size:.9rem}
 .tsect>:not(summary){margin-left:16px;margin-right:16px}
 .tsect[open]{padding-bottom:12px}
+/* 聆聽分頁與私人課程包 */
+pre.code.wrap{white-space:pre-wrap;word-break:break-word;font-family:var(--font);font-size:.95rem;padding-top:36px}
+.srclist{margin:.2em 0 1em 1.2em;padding:0}
+.srclist li{margin:.25em 0}
+.fld{display:block;margin:8px 0;font-weight:700;font-size:.92rem}
+.fld input{display:block;width:100%;margin-top:4px;border:2px solid #d9e2f0;border-radius:10px;padding:8px 10px;background:#fff;font:inherit;font-weight:400}
+.blk.plain{font-family:var(--font)}
+pre.code.wrap code{font-family:var(--font);background:none;color:inherit;padding:0}
+.blk.plain code{font-family:var(--font);word-break:normal;overflow-wrap:anywhere}

@@ -32,6 +32,7 @@ src/
   style.css         ← 全部樣式
   config.js         ← GAS_URL、GOOGLE_CLIENT_ID（選配後端設定，不要改）
   core.js           ← 共用小工具（$、esc、md、codeHTML…）
+  pack.js           ← 私人課程包：從私人 GitHub repo 下載書、音檔快取（見第 5.3 節）
   labs.js           ← 實作元件：Labs.<type> = (root, u, api) => {…}
   viz.js            ← 學習卡片的「排出來長這樣」示意圖（選用）
   app.js            ← 狀態、路由、各頁面渲染、題庫邏輯
@@ -43,7 +44,7 @@ backend/
   Code.gs           ← Google Apps Script（選配：登入、進度同步、寄成績報告、收回饋）
 ```
 
-**打包規則**：`build.py` 把 `src/template.html` 內的 `{{CSS}}`、`{{CONFIG}}`、`{{DATA}}`、`{{JS}}`、`{{b64:路徑}}` 換成對應檔案內容；JS 依序是 core → labs → viz → app → account。
+**打包規則**：`build.py` 把 `src/template.html` 內的 `{{CSS}}`、`{{CONFIG}}`、`{{DATA}}`、`{{JS}}`、`{{b64:路徑}}` 換成對應檔案內容；JS 依序是 core → pack → labs → viz → app → account（pack 要在 app 之前，才能把已下載的私人書併進資料）。
 
 ## 3. 開發流程
 
@@ -90,14 +91,21 @@ backend/
   "channel": {"name": "PAPAYA 電腦教室", "url": "https://www.youtube.com/@papayaclass"},
   "videos": [{"title": "影片標題", "url": "https://youtu.be/…"}],   // 這本書參考的影片，至少 1 支
   "official": {"name": "Overleaf 官方文件", "url": "https://www.overleaf.com/learn"},
-  "labNote": "選填：實作頁底部的提醒文字"
+  "labNote": "選填：實作頁底部的提醒文字",
+  "credit": "選填：單元頁底的來源說明，{video} 會換成這個單元的影片；不寫就用「內容整理自影片《…》…」",
+  "labels": {"sup": "補充", "ref": "參考", "sortTitle": "把步驟排成正確順序", "sortPlain": true}
+                                 // 選填：覆寫介面用語，沒寫的沿用預設（官方補充、官方、把程式行排成正確順序…）
 }
 ```
+
+**用語規則**：介面預設用語是給「影片＋官方文件」型的書（PAPAYA 系列）。來源不同的書（例如課堂筆記）用 `labels` 與 `credit` 改成自己的說法，**不要改預設文字**，也不要在共用的頁尾寫死某個來源。可覆寫的鍵：`sup`、`ref`、`cardLink`、`sortTitle`、`sortPlain`（排序題改用一般字型）、`learnTip`、`videos`、`official`（定義在 `src/app.js` 的 `LABEL_DEFAULT`）。
 
 **id 規則（重要）**：單元 id = `u` + (`idBase` + `n`)。LaTeX 用 `idBase: 0`（u1、u2…），第二本書用 `100`（u101、u102…），第三本 `200`……
 原因：選配後端（`backend/Code.gs`）與 `src/account.js` 只接受 `u` 加 1–3 位數字的 id（`/^u\d{1,3}$/`），其他格式的成績會在雲端同步時被丟掉，且改後端還要使用者重新部署。`build.py` 會檢查這條規則。
 
 ### 5.2 單元（`content/<主題>/uN.json`）
+
+（選填）`"listen": {"sources": ["要在 NotebookLM 勾選的來源"], "prompt": "語音摘要的 prompt", "audio": "w5"}`：單元頁會多一個「🎧 聆聽」分頁（排在學習前面，不計入完成條件）。`audio` 是音檔名稱，對應私人課程包的 `audio/w5.m4a`；沒寫就用單元 id；同一週的單元可共用一個音檔。
 
 ```jsonc
 {
@@ -142,6 +150,15 @@ JSON 裡的反斜線要寫成 `\\`（例如 LaTeX 的 `\section` 寫成 `"\\sect
 - **影片說得不精確或有誤的地方，以官方文件為準**，用 `"sup": true` 的卡片更正並附官方連結，不要照抄錯誤。實例：SQL 影片說 `BETWEEN 80 AND 90` 等同「大於等於 80 且小於 90」，但 SQLite 官方文件指出 BETWEEN 兩端都包含（u103）；影片說 `VARCHAR(15)` 限制 15 字，但 SQLite 會忽略括號內數字（u105）。
 - 來自官方文件而非影片的卡片，要設 `"sup": true` 並附官方連結。
 - 不確定某個語法在該工具（Overleaf、Sqliteviz…）能不能執行時，不要猜；標明「待確認」並告訴使用者。
+
+### 5.3 私人課程包（不放進這個 repo 的書）
+
+只給使用者自己看的書（例如課堂投影片與錄音整理）**不可以**放進 `content/`（會被打包進公開的 `index.html`）。它放在使用者的私人 GitHub repo，結構相同：`content/<書>/theme.json`、`content/<書>/uNNN.json`，音檔放 `audio/<名稱>.m4a`（或 mp3、wav…）。
+
+- 使用者在網站的「🔐 私人課程包」頁（`#/pack`）輸入 repo 與 fine-grained 唯讀 token，`src/pack.js` 透過 GitHub API 下載，內容存在 localStorage（`bobo-pack-v1`、設定 `bobo-pack-cfg`），音檔點了才下載並存在 IndexedDB。repo 是公開的會拒絕下載。
+- 規則同 5.1、5.2，差別：影片、頻道、官方資料的 `url` 可以省略；單元可以跳號（`n` 不必從 1 連續，但 `id` 仍等於 `u` + idBase + n）；`id`、`idBase` 不能和內建的書重複。
+- 檢查：`python3 build.py --check-pack ../nlp-course-pack`（只檢查、不打包）。
+- 已有私人書使用 `idBase: 200`，內建的書不要再用 200。
 
 ## 6. 新增單元的標準步驟（照做，不要跳）
 
@@ -191,6 +208,7 @@ JSON 裡的反斜線要寫成 `\\`（例如 LaTeX 的 `\section` 寫成 `"\\sect
 - ❌ 在一次修改裡順手重構不相關的程式；要重構先說明理由。
 - ❌ 讓 `sw.js` 改成「快取優先」（會讓使用者卡在舊版）；❌ 讓它攔截雲端帳號（Apps Script）的請求。
 - ❌ 刪檔、強制推送（`git push --force`）、改寫歷史。
+- ❌ 把私人課程包的內容、token 或音檔放進這個 repo（包括測試用的副本）。
 
 ## 9. 已知限制與待辦（動手前先知道）
 
