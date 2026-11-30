@@ -104,6 +104,7 @@ backend/
   "units": ["u210", "u211", "u212"],
   "listen": {"sources": ["要在 NotebookLM 勾選的來源"], "prompt": "語音摘要的 prompt", "audio": "w5"}}]
 ```
+`no` 通常是數字；作業這類不屬於某一週的章可以用 1–6 個英數字（例如 `"HW3"`），小節就顯示成「HW3-1」。章在地圖上的順序就是陣列的順序。
 `listen` 選填：章的開頭會有「🎧 先聽本章音檔」頁（`#/c/<書>/<章>`），音檔只聽一次；`audio` 對應私人課程包的 `audio/w5.m4a`，沒寫就用章 id。不在任何章裡的單元照舊排在後面。
 
 **用語規則**：介面預設用語是給「影片＋官方文件」型的書（PAPAYA 系列）。來源不同的書（例如課堂筆記）用 `labels` 與 `credit` 改成自己的說法，**不要改預設文字**，也不要在共用的頁尾寫死某個來源。可覆寫的鍵：`sup`、`ref`、`cardLink`、`sortTitle`、`sortPlain`（排序題改用一般字型）、`learnTip`、`videos`、`official`（定義在 `src/app.js` 的 `LABEL_DEFAULT`）。

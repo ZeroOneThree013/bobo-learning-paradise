@@ -63,7 +63,7 @@ def validate(themes, pack=False):
         uids = {u.get('id') for u in t['_units']}; seen_c = {}
         for c in t.get('chapters', []):
             cw = '%s 的章 %s' % (tw, c.get('id', '?'))
-            if not (isinstance(c.get('id'), str) and re.fullmatch(r'[\w-]+', c['id']) and isinstance(c.get('no'), int) and c.get('title') and isinstance(c.get('units'), list) and c['units']): errors.append(cw + '：需要 id（英數字）、no（數字）、title、units'); continue
+            if not (isinstance(c.get('id'), str) and re.fullmatch(r'[\w-]+', c['id']) and (isinstance(c.get('no'), int) or (isinstance(c.get('no'), str) and re.fullmatch(r'[A-Za-z0-9]{1,6}', c['no']))) and c.get('title') and isinstance(c.get('units'), list) and c['units']): errors.append(cw + '：需要 id（英數字）、no（數字，或 HW3 這類 1–6 個英數字）、title、units'); continue
             for x in c['units']:
                 if x not in uids: errors.append('%s：單元 %s 不存在' % (cw, x))
                 if x in seen_c: errors.append('%s：單元 %s 已經在章 %s 裡' % (cw, x, seen_c[x]))
