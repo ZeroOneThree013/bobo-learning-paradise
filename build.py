@@ -106,6 +106,11 @@ def validate(themes, pack=False):
                     if '___' not in q.get('code', ''): errors.append(where + '：code 必須含 ___')
                     if not (q.get('answers') and isinstance(q.get('hints'), list)): errors.append(where + '：需要 answers 與 hints')
                     if 'ci' in q and not isinstance(q['ci'], bool): errors.append(where + '：ci 必須是 true/false')
+                if 'zh' in q:
+                    z = q['zh']
+                    if not (isinstance(z, dict) and isinstance(z.get('q'), str) and z['q']): errors.append(where + '：zh 必須是物件，且有中文的 q')
+                    elif ty == 'choice' and 'options' in z and not (isinstance(z['options'], list) and len(z['options']) == len(q.get('options') or [])): errors.append(where + '：zh.options 的數量要和 options 一樣')
+                    elif ty == 'fill' and 'code' in z and '___' not in z['code']: errors.append(where + '：zh.code 也必須含 ___')
             if len(ch) >= 2 and len(set(ch)) == 1: warns.append('%s：單選題答案位置全是 %s，請分散 A~D' % (w, 'ABCD'[ch[0]]))
             lab = u['lab']
             if lab.get('type') not in labs: errors.append('%s：lab.type「%s」在 src/labs.js 找不到（已有：%s）' % (w, lab.get('type'), ', '.join(sorted(labs))))

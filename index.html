@@ -124,7 +124,9 @@ pre.code .copy{position:absolute;top:8px;right:8px;background:rgba(255,255,255,.
 .qhead{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px}
 .qdots{display:flex;gap:6px}
 .qd{width:26px;height:8px;border-radius:99px;background:#e2d9bd}
-.qd.cur{background:var(--blue)} .qd.ok{background:var(--mint)} .qd.no{background:var(--pink)}
+.qd.cur{background:var(--blue)} .qd.ok{background:var(--mint)} .qd.no{background:var(--pink)} .qd.re{background:var(--gold)}
+.zh{color:var(--ink2);font-size:.92em;font-weight:500;margin-top:4px;line-height:1.5}
+.opt .zh{margin-top:2px}
 .qtext{font-size:1.15rem;font-weight:700;margin:.3em 0 .8em}
 .opts{display:grid;gap:10px}
 .opt{display:flex;gap:12px;align-items:center;text-align:left;border:3px solid #e6dcc3;background:#fff;border-radius:16px;padding:12px 16px;cursor:pointer;font-weight:600;width:100%;
@@ -1132,7 +1134,10 @@ async function packSyncUI(el) {
 }
 
 /* ---- 驗證 ---- */
-function newQ(uid) { return { uid, i: 0, res: [], phase: 'ask', tries: 0, hint: false, hintN: 0, msg: '', last: null, stars: 0 }; }
+function newQ(uid) { return { uid, i: 0, res: [], phase: 'ask', tries: 0, hint: false, hintN: 0, msg: '', last: null, stars: 0, bi: false, wrongs: [] }; }
+/* 題目有 zh（中文對照）時：答錯一次後改成中英對照 */
+const zhOf = q => (q && q.zh && typeof q.zh === 'object') ? q.zh : null;
+const zhLine = t => t ? '<div class="zh">' + esc(t) + '</div>' : '';
 function officialBtns(u) {
   const pre = L(themeOf(u), 'ref');
   return (u.official || []).filter(o => o.url).slice(0, 3).map(o => '<a class="btn sec sm" target="_blank" rel="noopener" href="' + esc(o.url) + '">🔎 ' + esc(pre) + '：' + esc(o.label) + '</a>').join(' ');
@@ -1143,16 +1148,19 @@ function quizHTML(u) {
   const tag = '<span class="pill" style="font-size:.78rem" title="題庫來源">題庫：' + (cloud === 'ok' ? '雲端' : '內建') + '</span>';
   if (Q.i >= qs.length) return resultHTML(u);
   const q = qs[Q.i];
-  const dots = '<div class="qdots" aria-hidden="true">' + qs.map((_, k) => '<span class="qd ' + (k === Q.i ? 'cur' : (Q.res[k] === 'ok' ? 'ok' : (Q.res[k] === 'no' ? 'no' : ''))) + '"></span>').join('') + '</div>';
+  const dots = '<div class="qdots" aria-hidden="true">' + qs.map((_, k) => '<span class="qd ' + (k === Q.i ? 'cur' : (Q.res[k] || '')) + '"></span>').join('') + '</div>';
   let h = '<div class="qhead"><strong>第 ' + (Q.i + 1) + ' / ' + qs.length + ' 題</strong>' + dots + '<span class="sp"></span>' + tag + '</div>';
   const typeName = { choice: '單選題', tf: '是非題', fill: '填空題' }[q.type];
-  h += '<p class="muted" style="margin:0">' + typeName + (q.type === 'fill' ? '（最多 3 次機會）' : '') + '</p><div class="qtext">' + esc(q.q) + '</div>';
-  const done = Q.phase === 'fb';
+  const done = Q.phase === 'fb', zh = zhOf(q), bi = !!(zh && (Q.bi || (done && Q.res[Q.i] !== 'ok')));
+  h += '<p class="muted" style="margin:0">' + typeName + (q.type === 'fill' ? '（最多 3 次機會）' : '') + (zh && q.type === 'choice' && !done && !Q.bi ? '・答錯會顯示中文，可以再答一次' : '') + '</p><div class="qtext">' + esc(q.q) + (bi ? zhLine(zh.q) : '') + '</div>';
   if (q.type === 'choice') {
     h += '<div class="opts">' + q.options.map((o, k) => {
-      let cls = 'opt'; if (done) { if (k === q.answer) cls += ' ok'; else if (k === Q.last) cls += ' bad'; }
-      return '<button type="button" class="' + cls + '" data-act="opt" data-i="' + k + '"' + (done ? ' disabled' : '') + '><span class="k">' + 'ABCD'[k] + '</span><span>' + esc(o) + (done && k === q.answer ? '　✔' : '') + (done && k === Q.last && k !== q.answer ? '　✘' : '') + '</span></button>';
+      let cls = 'opt'; const was = Q.wrongs.indexOf(k) >= 0;
+      if (done) { if (k === q.answer) cls += ' ok'; else if (k === Q.last || was) cls += ' bad'; } else if (was) cls += ' bad';
+      const zo = bi && zh.options && zh.options[k] ? zhLine(zh.options[k]) : '';
+      return '<button type="button" class="' + cls + '" data-act="opt" data-i="' + k + '"' + (done || was ? ' disabled' : '') + '><span class="k">' + 'ABCD'[k] + '</span><span>' + esc(o) + (done && k === q.answer ? '　✔' : '') + ((done && k === Q.last && k !== q.answer) || was ? '　✘' : '') + zo + '</span></button>';
     }).join('') + '</div>';
+    if (Q.bi && !done) h += '<div class="fb bad" role="status"><b class="t">✘ 答錯了，題目改成中英對照，再答一次！（這題不會再得星）</b></div>';
   } else if (q.type === 'tf') {
     const mk = (v, label) => { let cls = 'opt'; if (done) { if (v === q.answer) cls += ' ok'; else if (v === Q.last) cls += ' bad'; } return '<button type="button" class="' + cls + '" data-act="tf" data-v="' + v + '"' + (done ? ' disabled' : '') + '>' + label + '</button>'; };
     h += '<div class="tfs">' + mk(true, '✔ 對') + mk(false, '✘ 錯') + '</div>';
@@ -1162,6 +1170,7 @@ function quizHTML(u) {
     const val = Q.last == null ? '' : esc(Q.last);
     const inp = '<input id="fillin" class="blank" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" aria-label="答案" style="width:' + w + 'ch" value="' + val + '"' + (done ? ' disabled' : '') + '>';
     h += '<pre class="code fillcode"><code>' + parts.map(esc).join(inp) + '</code></pre>';
+    if (bi && zh.code) h += '<div class="zh">' + esc(zh.code.replace(/_{3,}/g, '＿＿')) + '</div>';
     if (!done) {
       h += '<div class="row"><button class="btn" type="button" data-act="fillchk">檢查答案</button><button class="btn sec" type="button" data-act="fillhint">💡 看提示</button><span class="muted">第 ' + (Q.tries + 1) + ' 次嘗試</span></div>';
       if (Q.hintN > 0) h += '<div class="fb hint" role="status"><b class="t">💡 提示</b>' + q.hints.slice(0, Q.hintN).map((t, k) => '<div>' + (k + 1) + '. ' + esc(t) + '</div>').join('') + '</div>';
@@ -1169,10 +1178,10 @@ function quizHTML(u) {
     }
   }
   if (done) {
-    const ok = Q.res[Q.i] === 'ok';
+    const ok = Q.res[Q.i] === 'ok' || Q.res[Q.i] === 're';
     let head;
     if (q.type === 'fill') head = ok ? '✔ 答對了！' : '✘ 這題先公布答案：' + q.answers[0];
-    else if (q.type === 'choice') head = ok ? '✔ 答對了！' : '✘ 答錯了，正確答案是 ' + 'ABCD'[q.answer];
+    else if (q.type === 'choice') head = ok ? (Q.wrongs.length ? '✔ 第二次答對了！' : '✔ 答對了！') : '✘ 答錯了，正確答案是 ' + 'ABCD'[q.answer];
     else head = ok ? '✔ 答對了！' : '✘ 答錯了，正確答案是「' + (q.answer ? '對' : '錯') + '」';
     h += '<div class="fb ' + (ok ? 'ok' : 'bad') + '" role="status"><b class="t">' + head + '　<span class="stars">+' + Q.stars + ' ⭐</span></b>' + esc(q.explain) + '</div>' +
       '<div class="row" style="margin-top:12px">' + officialBtns(u) + '<button class="btn sec sm" type="button" data-act="report">🚩 這題有問題</button><span class="sp"></span>' +
@@ -1184,7 +1193,7 @@ function resultHTML(u) {
   const qs = u.questions, max = umax(u), got = Q.res.reduce((s, r, k) => s + (Q.runStars ? (Q.runStars[k] || 0) : 0), 0), best = ustars(u);
   const good = got >= max * .7;
   return '<div class="result"><div class="big">⭐ ' + got + ' / ' + max + '</div><p>' + (good ? '太厲害了！這個單元你掌握得很好。' : '再複習一下學習卡片，下次一定更好！') + '</p>' +
-    '<div class="qdots" style="justify-content:center;margin-bottom:10px">' + qs.map((_, k) => '<span class="qd ' + (Q.res[k] === 'ok' ? 'ok' : 'no') + '"></span>').join('') + '</div>' +
+    '<div class="qdots" style="justify-content:center;margin-bottom:10px">' + qs.map((_, k) => '<span class="qd ' + (Q.res[k] === 'ok' || Q.res[k] === 're' ? Q.res[k] : 'no') + '"></span>').join('') + '</div>' +
     '<p class="muted">歷史最高：⭐ ' + best + ' / ' + max + '（可以重做來刷新紀錄）</p>' +
     '<div class="row" style="justify-content:center"><button class="btn sec" type="button" data-act="qretry">🔁 再做一次</button><a class="btn" href="#/u/' + u.id + '/lab">去實作 🛠</a><a class="btn sec" href="#/t/' + u.theme + '">回學習地圖</a></div></div>';
 }
@@ -1203,7 +1212,7 @@ function fillOK(input, answers, ci) {
   });
 }
 function afterAnswer(ok) {
-  Q.res[Q.i] = ok ? 'ok' : 'no'; Q.phase = 'fb';
+  Q.res[Q.i] = ok ? (Q.wrongs.length ? 're' : 'ok') : 'no'; Q.phase = 'fb';
   Mascot.say(ok ? pick(CHEER) : pick(SAD), ok ? 'cheer' : 'sad');
   renderKeep();
 }
@@ -1382,7 +1391,11 @@ document.addEventListener('click', e => {
   if (act === 'learned' && u) { U(u.id).learn = true; save(); toast('📖 學習完成！換驗證囉'); Mascot.say('很好！來看看你學會了多少。', 'cheer'); checkBadge(u); location.hash = '#/u/' + u.id + '/quiz'; return; }
   if (!u) return;
   const q = Q && u.questions[Q.i];
-  if (act === 'opt' && q && Q.phase === 'ask') { Q.last = +el.dataset.i; const ok = Q.last === q.answer; awardQ(u, ok ? 1 : 0); afterAnswer(ok); renderTop(); return; }
+  if (act === 'opt' && q && Q.phase === 'ask') {
+    Q.last = +el.dataset.i; const ok = Q.last === q.answer;
+    if (!ok && zhOf(q) && !Q.bi) { Q.bi = true; Q.wrongs.push(Q.last); awardQ(u, 0); Mascot.say('換成中英對照，再想一次！', 'think'); renderKeep(); return; }
+    awardQ(u, ok && !Q.bi ? 1 : 0); afterAnswer(ok); renderTop(); return;
+  }
   if (act === 'tf' && q && Q.phase === 'ask') { Q.last = el.dataset.v === 'true'; const ok = Q.last === q.answer; awardQ(u, ok ? 1 : 0); afterAnswer(ok); renderTop(); return; }
   if (act === 'fillhint' && q && Q.phase === 'ask') {
     Q.hint = true; Q.hintN = Math.min(q.hints.length, Math.max(Q.hintN + 1, 1));
@@ -1395,13 +1408,14 @@ document.addEventListener('click', e => {
     if (fillOK(v, q.answers, q.ci)) { awardQ(u, (Q.tries === 1 && !Q.hint) ? 2 : 1); afterAnswer(true); renderTop(); }
     else if (Q.tries >= 3) { awardQ(u, 0); afterAnswer(false); }
     else {
+      if (zhOf(q)) Q.bi = true;
       Q.hintN = Math.min(q.hints.length, Math.max(Q.hintN, Q.tries)); Q.msg = '還不太對，再試一次！';
       Mascot.say(pick(SAD), 'sad'); renderKeep(); const i2 = $('#fillin'); if (i2) { i2.focus(); i2.select(); }
     }
     return;
   }
   if (act === 'qnext' && Q) {
-    Q.i++; Q.phase = 'ask'; Q.tries = 0; Q.hint = false; Q.hintN = 0; Q.msg = ''; Q.last = null; Q.stars = 0;
+    Q.i++; Q.phase = 'ask'; Q.tries = 0; Q.hint = false; Q.hintN = 0; Q.msg = ''; Q.last = null; Q.stars = 0; Q.bi = false; Q.wrongs = [];
     if (Q.i >= u.questions.length) {
       U(u.id).quizDone = true; save(); renderTop();
       const max = umax(u), got = (Q.runStars || []).reduce((s, v) => s + (v || 0), 0);

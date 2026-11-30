@@ -108,7 +108,9 @@ pre.code .copy{position:absolute;top:8px;right:8px;background:rgba(255,255,255,.
 .qhead{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px}
 .qdots{display:flex;gap:6px}
 .qd{width:26px;height:8px;border-radius:99px;background:#e2d9bd}
-.qd.cur{background:var(--blue)} .qd.ok{background:var(--mint)} .qd.no{background:var(--pink)}
+.qd.cur{background:var(--blue)} .qd.ok{background:var(--mint)} .qd.no{background:var(--pink)} .qd.re{background:var(--gold)}
+.zh{color:var(--ink2);font-size:.92em;font-weight:500;margin-top:4px;line-height:1.5}
+.opt .zh{margin-top:2px}
 .qtext{font-size:1.15rem;font-weight:700;margin:.3em 0 .8em}
 .opts{display:grid;gap:10px}
 .opt{display:flex;gap:12px;align-items:center;text-align:left;border:3px solid #e6dcc3;background:#fff;border-radius:16px;padding:12px 16px;cursor:pointer;font-weight:600;width:100%;
