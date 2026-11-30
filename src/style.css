@@ -274,4 +274,9 @@ pre.code.wrap{white-space:pre-wrap;word-break:break-word;font-family:var(--font)
 .blk.plain{font-family:var(--font)}
 pre.code.wrap code{font-family:var(--font);background:none;color:inherit;padding:0}
 .blk.plain code{font-family:var(--font);word-break:normal;overflow-wrap:anywhere}
-.card.packcard{border:3px dashed var(--gold);background:var(--cream)}
+.packbar{display:flex;align-items:center;gap:14px;margin-top:16px;padding:12px 18px;border:3px dashed var(--gold);border-radius:var(--r);background:var(--cream);color:var(--ink);text-decoration:none}
+.packbar:hover{background:var(--paper)}
+.packbar .pi{font-size:1.8rem;line-height:1}
+.packbar .pt{flex:1;display:flex;flex-direction:column;gap:2px;min-width:0}
+.packbar .pt .muted{font-size:.88rem}
+.packbar .btn{flex:none}

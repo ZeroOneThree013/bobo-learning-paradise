@@ -161,11 +161,10 @@ function themeHome() {
     '<p>我是智慧之書「小博」。每個主題都是一本書，裡面分成小單元，用 <strong>📖 學習</strong>、<strong>✅ 驗證</strong>、<strong>🛠 實作</strong> 三步驟學會它。先挑一本書吧！</p></div></section>' +
     '<h2 style="margin:22px 4px 10px">📚 主題書架</h2><div class="grid">' +
     THEMES.map(card).join('') +
-    '<div class="card unit" style="opacity:.75" aria-label="規劃中的主題"><span class="ic" aria-hidden="true">' + COMING.icon + '</span><h3>' + esc(COMING.title) + '</h3><span class="muted" style="font-size:.9rem">' + esc(COMING.sub) + '</span><span class="pips"><span class="pip">規劃中</span></span></div>' +
+    '<div class="card unit" style="opacity:.75" aria-label="規劃中的主題"><span class="ic" aria-hidden="true">' + COMING.icon + '</span><h3>' + esc(COMING.title) + '</h3><span class="muted" style="font-size:.9rem">' + esc(COMING.sub) + '</span><span class="pips"><span class="pip">規劃中</span></span></div></div>' +
     (THEMES.some(t => t.private)
-      ? '<a class="card unit packcard" href="#/pack"><span class="ic" aria-hidden="true">🔐</span><h3>管理私人課程包</h3><span class="muted" style="font-size:.9rem">更新內容、下載新的音檔</span><span class="pips"><span class="pip on">已下載</span></span></a>'
-      : '<a class="card unit packcard" href="#/pack"><span class="ic" aria-hidden="true">🔐</span><h3>私人課程包</h3><span class="muted" style="font-size:.9rem">把只給自己看的書，從私人 GitHub repo 下載到這台裝置</span><span class="pips"><span class="pip">點這裡設定</span></span></a>') +
-    '</div>';
+      ? '<a class="packbar" href="#/pack"><span class="pi" aria-hidden="true">🔐</span><span class="pt"><strong>管理私人課程包</strong><span class="muted">更新內容、下載新的音檔</span></span><span class="btn sec sm">管理 →</span></a>'
+      : '<a class="packbar" href="#/pack"><span class="pi" aria-hidden="true">🔐</span><span class="pt"><strong>私人課程包</strong><span class="muted">把只給自己看的書，從私人 GitHub repo 下載到這台裝置</span></span><span class="btn sm">設定 →</span></a>');
   Mascot.say('嗨！我是小博，今天想翻開哪一本書？', 'happy');
 }
 
