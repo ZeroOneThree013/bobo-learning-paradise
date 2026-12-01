@@ -111,6 +111,20 @@ p{margin:.4em 0 .7em}
 .sup{display:inline-block;background:var(--gold);color:var(--navy);font-size:.75rem;font-weight:800;border-radius:999px;padding:1px 10px;margin-left:8px;vertical-align:middle}
 pre.code{margin:.6em 0 1em;background:#22304f;color:#f3f1e6;border-radius:16px;padding:14px 16px;overflow:auto;font-family:var(--mono);font-size:.92rem;line-height:1.6;position:relative;white-space:pre}
 pre.code .copy{position:absolute;top:8px;right:8px;background:rgba(255,255,255,.15);border:0;color:#fff;border-radius:8px;padding:2px 10px;cursor:pointer;font-size:.8rem}
+/* 通勤專區 */
+.cmnow{text-align:center}
+.cmtitle{font-size:1.2rem;font-weight:800;color:var(--navy);margin:.2em 0 .5em}
+#cm-seek{width:100%;accent-color:var(--gold)}
+.cmtime{margin:.2em 0 .6em;font-variant-numeric:tabular-nums}
+.cmctl{display:flex;justify-content:center;align-items:center;gap:8px;flex-wrap:nowrap}
+.cmctl .btn{min-width:52px;padding:10px 8px;font-size:1.05rem}
+.cmctl .cmplay{min-width:78px;min-height:78px;border-radius:50%;font-size:1.8rem}
+.cmlist{list-style:none;padding:0;margin:0;display:grid;gap:8px}
+.cmrow{width:100%;display:flex;justify-content:space-between;align-items:center;gap:10px;text-align:left;background:var(--paper);border:2px solid var(--line);border-radius:14px;padding:12px 14px;font:inherit;color:var(--ink);cursor:pointer}
+.cmrow.on{border-color:var(--gold);background:var(--cream)}
+.cmrow .cmt{font-weight:700}
+.cmrow .cmd{font-size:.85rem;white-space:nowrap;font-variant-numeric:tabular-nums}
+@media (max-width:400px){.cmctl{gap:5px}.cmctl .btn{min-width:46px;padding:9px 4px;font-size:.95rem}.cmctl .cmplay{min-width:70px;min-height:70px}}
 /* 學習卡片翻頁 */
 .pager{touch-action:pan-y;overflow-x:hidden;overflow-x:clip}
 .pager article{backface-visibility:hidden;will-change:transform}

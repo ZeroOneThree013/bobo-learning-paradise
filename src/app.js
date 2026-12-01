@@ -132,6 +132,7 @@ function render(keepScroll) {
   else if (parts[0] === 'badges') badgesView();
   else if (parts[0] === 'about') aboutView();
   else if (parts[0] === 'pack') packView();
+  else if (parts[0] === 'commute' && themeById[parts[1]]) Commute.view(themeById[parts[1]]);
   else if (parts[0] === 'c' && themeById[parts[1]] && (themeById[parts[1]].chapters || []).some(c => c.id === parts[2])) chapterView(themeById[parts[1]], themeById[parts[1]].chapters.find(c => c.id === parts[2]));
   else if (parts[0] === 't' && themeById[parts[1]]) mapView(themeById[parts[1]]);
   else themeHome();
@@ -154,7 +155,7 @@ function mapView(t) {
     '<p>' + esc(t.intro) + ((t.chapters || []).length ? '（目前 ' + t.chapters.length + ' 章、' + TU.length + ' 節），' : '（目前共 ' + TU.length + ' 個單元），') + ((t.chapters || []).length ? '每一章先 <strong>🎧 聽音檔</strong>，每個小節再' : '每個單元都') + '有 <strong>📖 學習</strong>、<strong>✅ 驗證</strong>、<strong>🛠 實作</strong>，並對照 ' + esc(t.official.name) + '。</p>' +
     '<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct + '" aria-label="整體進度"><i style="width:' + pct + '%"></i></div>' +
     '<p class="muted" style="margin:.4em 0 .9em">整體進度 ' + pct + '%　' + stat + '</p>' +
-    '<div class="row"><a class="btn" href="#/u/' + next.id + '">' + (pct === 0 ? '🚀 從 ' + secNo(TU[0]) + ' 開始' : '▶ 繼續：' + secNo(next) + ' ' + next.title) + '</a><a class="btn sec" href="#/about">關於與來源</a></div></div></section>' +
+    '<div class="row"><a class="btn" href="#/u/' + next.id + '">' + (pct === 0 ? '🚀 從 ' + secNo(TU[0]) + ' 開始' : '▶ 繼續：' + secNo(next) + ' ' + next.title) + '</a>' + (Commute.has(t) ? '<a class="btn sec" href="#/commute/' + t.id + '">🚗 通勤連續聽</a>' : '') + '<a class="btn sec" href="#/about">關於與來源</a></div></div></section>' +
     '<h2 style="margin:22px 4px 10px">🗺️ 學習地圖</h2>' + chaptersHTML(t) + '<div class="grid">' +
     TU.filter(u => !chapOf(u)).map(u => {
       const x = U(u.id);
@@ -190,6 +191,7 @@ function chapterView(t, c) {
     (c.listen ? listenBlock(c.listen, c.listen.audio || c.id, chapKey(t, c), first ? '#/u/' + first.id : '#/t/' + t.id, first ? '聽完了！開始 ' + secNo(first) + ' →' : '聽完了！回地圖 →') : '<p class="muted">這一章沒有音檔。</p>') +
     '</section>';
   if (c.listen) mountListen(c.listen.audio || c.id);
+  if (c.listen && Commute.has(t)) $('#app section.card').insertAdjacentHTML('beforeend', '<p class="muted" style="margin:.8em 0 0">要通勤時一次連續聽完整本？到 <a href="#/commute/' + t.id + '">🚗 通勤專區</a>。</p>');
   Mascot.say('先聽音檔抓大方向，再去翻卡片，印象會更深！', 'happy');
 }
 
@@ -372,6 +374,176 @@ async function downloadAudioUI(key, el) {
   } catch (e) { el.disabled = false; el.textContent = '⬇ 再試一次'; toast('下載失敗：' + e.message); }
 }
 
+/* ---------- 🚗 通勤專區：整本書的章音檔照順序連續播放 ----------
+   一個不放進頁面的 <audio> 一路播下去：換頁不會中斷；鎖螢幕後可以用耳機、鎖定畫面的按鈕暫停、跳下一章（Media Session）。
+   聽完一章自動標記「已聽過」並接著播下一章；停下來的位置記在 localStorage，下次從那裡繼續。 */
+const Commute = (() => {
+  const KEY = 'bobo-commute', DUR = 'bobo-commute-dur', RATES = [1, 1.25, 1.5, 1.75, 2];
+  const el = new Audio(); el.preload = 'auto'; el.setAttribute('playsinline', '');
+  let list = [], tid = null, i = -1, urls = {}, saved = 0, lastPos = -1;
+  const get = k => { try { return JSON.parse(localStorage.getItem(k)) || {}; } catch (e) { return {}; } };
+  const set = (k, o) => { try { localStorage.setItem(k, JSON.stringify(o)); } catch (e) { } };
+  const st = () => get(KEY), put = o => set(KEY, Object.assign(st(), o));
+  const rate = () => (RATES.indexOf(st().rate) >= 0 ? st().rate : 1);
+  const mmss = x => { x = Math.max(0, Math.floor(x || 0)); const h = Math.floor(x / 3600), m = Math.floor(x % 3600 / 60), s = x % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(s).padStart(2, '0'); };
+  const keyOf = c => (c.listen && c.listen.audio) || c.id;
+  const tracksOf = t => (typeof Pack === 'undefined' ? [] : (t.chapters || []).filter(c => c.listen && Pack.audioInfo(keyOf(c))).map(c => ({ c, key: keyOf(c), a: Pack.audioInfo(keyOf(c)) })));
+  const durKey = tr => tr.key + ':' + tr.a.sha;
+  const cur = () => list[i] || null;
+
+  async function urlFor(tr) {
+    if (urls[tr.key]) return urls[tr.key];
+    let u = await Pack.cachedAudio(tr.key);
+    if (!u) u = await Pack.downloadAudio(tr.key);
+    return (urls[tr.key] = u);
+  }
+  function save(force) {
+    const tr = cur(); if (!tr || !tid) return;
+    const now = Date.now(); if (!force && now - saved < 4000) return; saved = now;
+    put({ tid, key: tr.key, t: Math.floor(el.currentTime || 0) });
+  }
+  function meta() {
+    const tr = cur(); if (!tr || !('mediaSession' in navigator)) return;
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({ title: tr.c.title, artist: 'BoBo 學習樂園・通勤專區', album: themeById[tid] ? themeById[tid].title : '',
+        artwork: [{ src: 'icon-192.png', sizes: '192x192', type: 'image/png' }, { src: 'icon-512.png', sizes: '512x512', type: 'image/png' }] });
+    } catch (e) { }
+  }
+  function posState() {
+    if (!('mediaSession' in navigator) || !navigator.mediaSession.setPositionState || !isFinite(el.duration)) return;
+    try { navigator.mediaSession.setPositionState({ duration: el.duration, playbackRate: el.playbackRate, position: Math.min(el.currentTime, el.duration) }); } catch (e) { }
+  }
+  /* 播第 k 章。網址已經準備好時同步設定 src 再 play()，鎖螢幕時接下一章才不會被系統擋 */
+  async function start(k, at) {
+    if (k < 0 || k >= list.length) return;
+    i = k; const tr = list[k]; ui();
+    let u = urls[tr.key];
+    if (!u) {
+      paint('準備音檔中…');
+      try { u = await urlFor(tr); } catch (e) { toast('「' + tr.c.title + '」無法播放：' + e.message); if (i === k && k + 1 < list.length) start(k + 1, 0); return; }
+      if (i !== k) return;
+    }
+    if (el.src !== u) { el.src = u; lastPos = -1; const bar = $('#cm-seek'), tm = $('#cm-time'); if (bar) { bar.max = 1; bar.value = 0; } if (tm) tm.textContent = mmss(at || 0) + ' / --:--'; }
+    el.playbackRate = rate();
+    if (at) { const seek = () => { try { el.currentTime = at; } catch (e) { } }; if (el.readyState >= 1) seek(); else el.addEventListener('loadedmetadata', seek, { once: true }); }
+    el.play().then(() => { el.playbackRate = rate(); }).catch(() => { paint('按 ▶ 開始播放'); ui(); });
+    meta(); put({ tid, key: tr.key, t: at || 0 });
+    const nx = list[k + 1]; if (nx && !urls[nx.key]) urlFor(nx).catch(() => { });
+  }
+  function resumeAt() {
+    const s = st(), k = s.tid === tid && s.key ? list.findIndex(tr => tr.key === s.key) : -1;
+    return k >= 0 ? { k, t: s.t || 0 } : { k: 0, t: 0 };
+  }
+  function toggle() {
+    if (!cur()) { const r = resumeAt(); start(r.k, r.t); return; }
+    if (el.paused) el.play().catch(() => { }); else el.pause();
+  }
+  function skip(d) {
+    if (!cur()) { toggle(); return; }
+    if (d < 0 && el.currentTime > 5) { el.currentTime = 0; return; }
+    const k = i + d; if (k >= 0 && k < list.length) start(k, 0);
+  }
+  const jump = s => { if (cur() && isFinite(el.duration)) el.currentTime = Math.min(Math.max(el.currentTime + s, 0), Math.max(el.duration - .5, 0)); };
+  function cycleRate() { const r = RATES[(RATES.indexOf(rate()) + 1) % RATES.length]; put({ rate: r }); el.playbackRate = r; ui(); total(); }
+
+  el.addEventListener('ended', () => {
+    const tr = cur(); if (!tr) return;
+    markListened(chapKey(themeById[tid], tr.c));
+    if (i + 1 < list.length) start(i + 1, 0);
+    else { put({ key: null, t: 0 }); ui(); paint('🎉 整本都聽完了！'); if ($('#cm')) Mascot.say('通勤時間也聽完一整本，太厲害了！', 'cheer'); }
+  });
+  el.addEventListener('timeupdate', () => {
+    save(false);
+    const sec = Math.floor(el.currentTime); if (sec === lastPos) return; lastPos = sec;
+    const bar = $('#cm-seek'), tm = $('#cm-time');
+    if (bar && isFinite(el.duration) && document.activeElement !== bar) { bar.max = Math.floor(el.duration); bar.value = sec; }
+    if (tm) tm.textContent = mmss(el.currentTime) + ' / ' + (isFinite(el.duration) ? mmss(el.duration) : '--:--');
+    if (sec % 5 === 0) posState();
+  });
+  ['play', 'pause', 'loadedmetadata', 'ratechange'].forEach(ev => el.addEventListener(ev, () => { if (ev === 'pause') save(true); if (ev === 'loadedmetadata') { lastPos = -1; el.dispatchEvent(new Event('timeupdate')); } ui(); posState(); }));
+  // 同時只播一個：頁面上其他音檔開始播時，通勤播放器先暫停；反過來也一樣
+  document.addEventListener('play', e => { if (e.target !== el && e.target.tagName === 'AUDIO') el.pause(); }, true);
+  el.addEventListener('play', () => document.querySelectorAll('audio').forEach(a => { if (a !== el) a.pause(); }));
+  if ('mediaSession' in navigator) {
+    const h = (a, f) => { try { navigator.mediaSession.setActionHandler(a, f); } catch (e) { } };
+    h('play', () => { if (cur()) el.play(); else toggle(); }); h('pause', () => el.pause());
+    h('previoustrack', () => skip(-1)); h('nexttrack', () => skip(1));
+    h('seekbackward', d => jump(-((d && d.seekOffset) || 15))); h('seekforward', d => jump((d && d.seekOffset) || 30));
+    h('seekto', d => { if (d && isFinite(d.seekTime)) el.currentTime = d.seekTime; });
+  }
+
+  /* ---- 畫面 ---- */
+  function paint(msg) { const m = $('#cm-msg'); if (m) m.textContent = msg || ''; }
+  function ui() {
+    const box = $('#cm'); if (!box || !list.length) return;
+    const tr = cur(), playing = !el.paused && !!tr, dur = get(DUR);
+    $('#cm-now').textContent = tr ? tr.c.title : '還沒開始';
+    $('#cm-play').textContent = playing ? '⏸' : '▶';
+    $('#cm-play').setAttribute('aria-label', playing ? '暫停' : '播放');
+    $('#cm-rate').textContent = '速度 ' + rate() + '×';
+    if (playing) paint('');
+    box.querySelectorAll('.cmrow').forEach((r, k) => {
+      const x = list[k]; if (!x) return;
+      const heard = listened(chapKey(themeById[tid], x.c)), d = dur[durKey(x)];
+      r.classList.toggle('on', k === i);
+      r.querySelector('.cmd').textContent = (k === i && playing ? '▶ 播放中・' : '') + (heard ? '✔ 聽過・' : '') + (d ? mmss(d) : Math.max(1, Math.round(x.a.size / 1048576)) + ' MB');
+    });
+  }
+  function total() {
+    const t = $('#cm-total'); if (!t) return;
+    const dur = get(DUR), known = list.filter(x => dur[durKey(x)]), sum = known.reduce((s, x) => s + dur[durKey(x)], 0);
+    t.textContent = list.length + ' 章' + (list.length && known.length === list.length ? '・全部約 ' + mmss(sum) + (rate() !== 1 ? '（' + rate() + '× 約 ' + mmss(sum / rate()) + '）' : '') : '');
+  }
+  async function durations() { // 讀出每章長度，算出整本要聽多久
+    const dur = get(DUR);
+    for (const tr of list) {
+      if (dur[durKey(tr)]) continue;
+      const u = await Pack.cachedAudio(tr.key); if (!u) continue;
+      const d = await new Promise(ok => { const a = new Audio(); a.preload = 'metadata'; a.onloadedmetadata = () => ok(a.duration); a.onerror = () => ok(0); a.src = u; setTimeout(() => ok(0), 8000); });
+      if (d && isFinite(d)) { dur[durKey(tr)] = Math.round(d); set(DUR, dur); }
+      if (!$('#cm')) return;
+      ui(); total();
+    }
+  }
+  function view(t) {
+    if (tid !== t.id) { if (cur()) el.pause(); tid = t.id; i = -1; }
+    list = tracksOf(t);
+    const r = resumeAt(), s = st();
+    $('#app').innerHTML = '<div class="crumb"><a href="#/t/' + t.id + '">← 學習地圖</a></div>' +
+      '<section class="card" id="cm"><h1>🚗 通勤專區</h1><p class="muted" style="margin-top:-.2em">' + t.icon + ' ' + esc(t.title) + '・<span id="cm-total">' + list.length + ' 章</span></p>' +
+      (list.length ? '<p>按一次播放，就會<strong>照章節順序一章接一章</strong>播下去。可以鎖螢幕、把手機收進口袋，用耳機或鎖定畫面的按鈕暫停、跳下一章。聽完的章會自動標成「已聽過」，下次打開從停下來的地方繼續。</p>' +
+        '<div class="panel cmnow"><p class="muted" style="margin:0">現在播放</p><p id="cm-now" class="cmtitle">還沒開始</p>' +
+        '<input id="cm-seek" type="range" min="0" max="1" value="0" step="1" aria-label="播放進度"><p id="cm-time" class="muted cmtime">0:00 / --:--</p>' +
+        '<div class="cmctl"><button class="btn sec" type="button" data-cm="prev" aria-label="上一章">⏮</button><button class="btn sec" type="button" data-cm="back" aria-label="倒退 15 秒">↺15</button>' +
+        '<button class="btn cmplay" id="cm-play" type="button" data-cm="toggle" aria-label="播放">▶</button>' +
+        '<button class="btn sec" type="button" data-cm="fwd" aria-label="快轉 30 秒">30↻</button><button class="btn sec" type="button" data-cm="next" aria-label="下一章">⏭</button></div>' +
+        '<div class="row" style="justify-content:center;margin-top:10px"><button class="btn sec sm" id="cm-rate" type="button" data-cm="rate" aria-label="切換播放速度">速度 1×</button></div>' +
+        '<p id="cm-msg" class="muted" style="text-align:center;margin:.4em 0 0">' + (cur() ? '' : (s.tid === t.id && s.key && list[r.k] && list[r.k].key === s.key ? '上次聽到「' + esc(list[r.k].c.title) + '」' + (r.t ? ' ' + mmss(r.t) : '') + '，按 ▶ 從那裡繼續' : '按 ▶ 從第一章開始')) + '</p></div>' +
+        '<h2 style="margin:18px 0 8px">播放順序</h2><p class="muted" style="margin-top:-.3em">點任何一章，就從那一章開始往下播。</p><ol class="cmlist">' +
+        list.map((x, k) => '<li><button class="cmrow" type="button" data-cm="pick" data-k="' + k + '"><span class="cmt">' + esc(x.c.title) + '</span><span class="cmd muted"></span></button></li>').join('') + '</ol>'
+        : '<p>這本書還沒有音檔。到 <a href="#/pack">私人課程包</a> 按「更新課程包」，音檔會自動下載。</p>') +
+      '</section>';
+    if (cur() && isFinite(el.duration)) { const bar = $('#cm-seek'); bar.max = Math.floor(el.duration); bar.value = Math.floor(el.currentTime); $('#cm-time').textContent = mmss(el.currentTime) + ' / ' + mmss(el.duration); }
+    ui(); total();
+    // 先把每章的音檔準備好：按 ▶ 時可以馬上播（iPhone 要在按下的當下開始播放），鎖螢幕時也能直接接下一章
+    list.forEach(x => Pack.cachedAudio(x.key).then(u => { if (u && !urls[x.key]) urls[x.key] = u; }).catch(() => { }));
+    durations();
+    Mascot.say(list.length ? '按下播放就可以收起手機，我會一章一章播給你聽！' : '先把音檔放進課程包吧！', 'happy');
+  }
+  function act(a, b) {
+    if (a === 'toggle') toggle();
+    else if (a === 'prev') skip(-1);
+    else if (a === 'next') skip(1);
+    else if (a === 'back') jump(-15);
+    else if (a === 'fwd') jump(30);
+    else if (a === 'rate') cycleRate();
+    else if (a === 'pick') { const k = +b.dataset.k; if (k === i && !el.paused) return; start(k, 0); }
+  }
+  document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-cm]'); if (b) act(b.dataset.cm, b); });
+  document.addEventListener('input', e => { if (e.target.id === 'cm-seek' && cur()) el.currentTime = +e.target.value; });
+  return { view, has: t => tracksOf(t).length > 0, get el() { return el; } };
+})();
+
 /* ---------- 私人課程包設定 ---------- */
 function packView() {
   const c = Pack.cfg(), d = Pack.data;
@@ -385,6 +557,7 @@ function packView() {
     '<div class="row" style="margin-top:10px"><button class="btn" type="button" data-act="pack-sync">' + (d ? '🔄 更新課程包' : '⬇ 下載課程包') + '</button>' + (d || c.repo ? '<button class="btn sec" type="button" data-act="pack-clear">移除課程包與 token</button>' : '') + '</div>' +
     '<div id="pk-msg" style="margin-top:10px"></div></div>' +
     '<h2 style="margin-top:20px">怎麼建立 token</h2><p>GitHub → Settings → Developer settings → Personal access tokens → <strong>Fine-grained tokens</strong> → Generate new token：Repository access 選 <strong>Only select repositories</strong> 並只勾課程包 repo；Permissions 的 <strong>Contents</strong> 設為 <strong>Read-only</strong>。手機遺失時，到同一頁把 token 刪掉即可。</p>' +
+    '<p class="muted">按「更新課程包」會一併下載音檔：第一次會下載全部（可能上百 MB，建議用 Wi-Fi），之後只下載有變更的，沒變的自動略過。</p>' +
     '<p class="muted">學習進度和其他書一樣存在這個瀏覽器；移除課程包不會刪掉進度。</p></section>';
   Mascot.say('私人的書只會放在你的裝置上喔！', 'happy');
 }
@@ -397,8 +570,15 @@ async function packSyncUI(el) {
   try {
     await Pack.sync(c, m => show(esc(m)));
     Pack.saveCfg(c);
-    show('✔ 完成！重新整理後書架會出現新的書…', 'okbox');
-    setTimeout(() => { location.hash = '#/'; location.reload(); }, 900);
+    const r = await Pack.syncAudio(m => show(esc(m) + '<br><span class="muted">請先不要關掉這個頁面</span>'));
+    const sum = '音檔：新下載 ' + r.got + ' 個' + (r.skip ? '、沒有變更略過 ' + r.skip + ' 個' : '');
+    if (r.fail.length) {
+      el.disabled = false;
+      show('課程包已更新，但有 ' + r.fail.length + ' 個音檔沒下載成功：<br>' + r.fail.map(esc).join('<br>') + '<br>' + esc(sum) + '。再按一次「更新課程包」會只補下載失敗的。<div class="row" style="margin-top:8px"><button class="btn sm" type="button" data-act="reload-home">先回書架</button></div>', 'warnbox');
+      return;
+    }
+    show('✔ 完成！' + esc(sum) + '。重新整理後書架會出現最新的內容…', 'okbox');
+    setTimeout(() => { location.hash = '#/'; location.reload(); }, 1400);
   } catch (e) { el.disabled = false; show(esc(e.message).replace(/\n/g, '<br>'), 'warnbox'); }
 }
 
@@ -650,6 +830,7 @@ document.addEventListener('click', e => {
     return;
   }
   if (act === 'pack-sync') { packSyncUI(el); return; }
+  if (act === 'reload-home') { location.hash = '#/'; location.reload(); return; }
   if (act === 'pack-clear') {
     showModal('<h2>移除私人課程包？</h2><p>這台裝置上的課程包內容、音檔和 token 都會刪除（學習進度會保留）。之後可以重新下載。</p><div class="row" style="justify-content:center"><button class="btn sec" type="button" data-act="close">先不要</button><button class="btn" type="button" data-act="pack-clear-ok">確定移除</button></div>'); return;
   }

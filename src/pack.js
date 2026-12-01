@@ -90,6 +90,7 @@ const Pack = (() => {
     files.forEach(f => { const m = AUDIO_RE.exec(f.path); if (m) audio[m[1]] = { path: f.path, sha: f.sha, size: f.size }; });
     const next = { repo: c.repo, ref, at: new Date().toISOString(), themes, units, audio };
     localStorage.setItem(KEY, JSON.stringify(next));
+    data = next; // 接著自動下載音檔時要用新的版本資訊
     return next;
   }
 
@@ -111,7 +112,7 @@ const Pack = (() => {
     const a = audioInfo(key); if (!a) return null;
     try { const b = await idbDo('readonly', s => s.get(audioKey(a))); return b ? URL.createObjectURL(b) : null; } catch (e) { return null; }
   }
-  async function downloadAudio(key) {
+  async function downloadAudio(key, mustStore) {
     const a = audioInfo(key), c = cfg(); if (!a) throw new Error('找不到音檔 ' + key);
     if (!c.token) throw new Error('請先在「私人課程包」設定 token');
     const r = await gh(Object.assign({}, c, { repo: data.repo }), '/contents/' + enc(a.path) + '?ref=' + encodeURIComponent(data.ref), true);
@@ -120,8 +121,31 @@ const Pack = (() => {
     try {
       await idbDo('readwrite', s => { const req = s.openCursor(); req.onsuccess = () => { const cur = req.result; if (!cur) return; if (String(cur.key).indexOf(data.repo + ':' + a.path + ':') === 0) cur.delete(); cur.continue(); }; return req; });
       await idbDo('readwrite', s => s.put(blob, audioKey(a)));
-    } catch (e) { /* 空間不足時仍可播放這一次 */ }
+    } catch (e) { if (mustStore) throw new Error('裝置空間不足，存不下音檔'); /* 空間不足時仍可播放這一次 */ }
     return URL.createObjectURL(blob);
+  }
+  /* 更新課程包後自動下載音檔：已經存在而且沒有變更的（同一個 sha）直接略過；repo 裡已刪掉的舊音檔順便清掉 */
+  async function syncAudio(onStep) {
+    const step = m => onStep && onStep(m), A = (data && data.audio) || {};
+    const order = []; (data.themes || []).forEach(t => (t.chapters || []).forEach(c => { const k = (c.listen && c.listen.audio) || c.id; if (A[k] && order.indexOf(k) < 0) order.push(k); }));
+    const names = order.concat(Object.keys(A).filter(k => order.indexOf(k) < 0)); // 照章節順序下載，前面的章先能聽
+    const res = { got: 0, skip: 0, fail: [] };
+    if (!names.length) return res;
+    try { if (navigator.storage && navigator.storage.persist) await navigator.storage.persist(); } catch (e) { }
+    let have = [];
+    try { have = (await idbDo('readonly', s => s.getAllKeys())).map(String); } catch (e) { }
+    const need = names.filter(k => have.indexOf(audioKey(A[k])) < 0);
+    res.skip = names.length - need.length;
+    const mb = need.reduce((t, k) => t + (A[k].size || 0), 0) / 1048576;
+    for (let i = 0; i < need.length; i++) {
+      step('下載音檔 ' + (i + 1) + ' / ' + need.length + '：' + need[i] + '（這次共約 ' + Math.max(1, Math.round(mb)) + ' MB' + (res.skip ? '；' + res.skip + ' 個沒有變更，略過' : '') + '）');
+      try { await downloadAudio(need[i], true); res.got++; } catch (e) { res.fail.push(need[i] + '：' + e.message); }
+    }
+    try {
+      const keep = names.map(k => audioKey(A[k]));
+      await idbDo('readwrite', s => { const req = s.openCursor(); req.onsuccess = () => { const cur = req.result; if (!cur) return; if (keep.indexOf(String(cur.key)) < 0) cur.delete(); cur.continue(); }; return req; });
+    } catch (e) { }
+    return res;
   }
 
   function clear() {
@@ -132,6 +156,6 @@ const Pack = (() => {
   return {
     get data() { return data; }, cfg,
     saveCfg(c) { localStorage.setItem(CFG, JSON.stringify(c)); },
-    sync, clear, audioInfo, cachedAudio, downloadAudio
+    sync, syncAudio, clear, audioInfo, cachedAudio, downloadAudio
   };
 })();

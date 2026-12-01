@@ -165,7 +165,8 @@ JSON 裡的反斜線要寫成 `\\`（例如 LaTeX 的 `\section` 寫成 `"\\sect
 
 只給使用者自己看的書（例如課堂投影片與錄音整理）**不可以**放進 `content/`（會被打包進公開的 `index.html`）。它放在使用者的私人 GitHub repo，結構相同：`content/<書>/theme.json`、`content/<書>/uNNN.json`，音檔放 `audio/<名稱>.m4a`（或 mp3、wav…）。
 
-- 使用者在網站的「🔐 私人課程包」頁（`#/pack`）輸入 repo 與 fine-grained 唯讀 token，`src/pack.js` 透過 GitHub API 下載，內容存在 localStorage（`bobo-pack-v1`、設定 `bobo-pack-cfg`），音檔點了才下載並存在 IndexedDB。repo 是公開的會拒絕下載。
+- 使用者在網站的「🔐 私人課程包」頁（`#/pack`）輸入 repo 與 fine-grained 唯讀 token，`src/pack.js` 透過 GitHub API 下載，內容存在 localStorage（`bobo-pack-v1`、設定 `bobo-pack-cfg`），按「更新課程包」時音檔會一併自動下載並存在 IndexedDB（以 repo＋路徑＋sha 為鍵：沒變更的略過、repo 已刪的清掉，照章節順序下載）；章頁上仍保留手動下載按鈕當備援。repo 是公開的會拒絕下載。
+- 「🚗 通勤專區」（`#/commute/<書>`，`Commute`）：把一本書所有章的音檔照章節順序連續播放，用一個不放進頁面的 `<audio>`，換頁不中斷；支援鎖定畫面／耳機控制（Media Session）、倍速、記住停下的位置；聽完一章自動標「已聽過」。地圖頁的「🚗 通勤連續聽」和章頁都有入口。
 - 規則同 5.1、5.2，差別：影片、頻道、官方資料的 `url` 可以省略；單元可以跳號（`n` 不必從 1 連續，但 `id` 仍等於 `u` + idBase + n）；`id`、`idBase` 不能和內建的書重複。
 - 檢查：`python3 build.py --check-pack ../nlp-course-pack`（只檢查、不打包）。
 - 已有私人書使用 `idBase: 200`，內建的書不要再用 200。
