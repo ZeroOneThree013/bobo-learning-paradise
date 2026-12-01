@@ -51,11 +51,23 @@ code{font-family:var(--mono);background:#f2ecd9;border-radius:6px;padding:.05em 
 /* 頁首 */
 .top{position:sticky;top:0;z-index:20;background:rgba(255,253,246,.94);backdrop-filter:blur(8px);
   border-bottom:3px solid var(--wood);box-shadow:0 4px 14px rgba(31,58,107,.12)}
-.top-in{max-width:1080px;margin:0 auto;padding:8px 16px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.top-in{max-width:1080px;margin:0 auto;padding:8px 16px;display:grid;grid-template-columns:auto 1fr auto;grid-template-areas:"brand nav tools";align-items:center;gap:6px 14px}
+.top-in .brand{grid-area:brand;min-width:0}
+.top-in .brand>span{white-space:nowrap}
+.top-tools{grid-area:tools;display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:6px 8px}
+button.pill.acct{max-width:12em;overflow:hidden;text-overflow:ellipsis}
+/* 變窄時排成兩排：上排「標誌 ⋯ 星星、登入」，下排選單靠右 */
+@media (max-width:1000px){.top-in{grid-template-columns:auto 1fr;grid-template-areas:"brand tools" "nav nav"}}
+@media (max-width:480px){
+  .top-in{padding:6px 12px;column-gap:8px}
+  .brand{font-size:1rem;gap:8px} .brand img{width:40px;height:34px}
+  .top-tools{gap:4px 6px} .top-tools .pill{font-size:.82rem;padding:2px 9px}
+  button.pill.acct{max-width:7.5em}
+}
 .brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--navy);font-weight:800;font-size:1.15rem}
 .brand img{width:46px;height:38px;object-fit:cover;border-radius:12px;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.2)}
 .brand small{display:block;font-size:.7rem;font-weight:600;color:var(--ink2);margin-top:-4px}
-nav{display:flex;gap:6px;margin-left:auto;flex-wrap:wrap}
+nav{grid-area:nav;display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap}
 nav a{padding:6px 14px;border-radius:999px;text-decoration:none;color:var(--navy);font-weight:700;font-size:.95rem}
 nav a:hover,nav a[aria-current=page]{background:var(--gold)}
 .pill{background:var(--cream);border:2px solid var(--gold);border-radius:999px;padding:3px 12px;font-weight:800;color:var(--navy);white-space:nowrap}
@@ -845,7 +857,14 @@ const UN = UNITS.map(u => Object.assign({}, u, { questions: u.questions.slice() 
 // THEMES（每本書的資料）由 build.py 從 content/<主題>/theme.json 產生；這裡只放「規劃中」的占位卡與輔助函式
 const COMING = { id: 'next', icon: '🌱', title: '更多主題', sub: '小博正在整理下一本書' };
 const themeById = {}; THEMES.forEach(t => { themeById[t.id] = t; });
-const themeUnits = tid => UN.filter(u => u.theme === tid);
+// 有分章的書照章節順序排（例如 W1 的節排在 W2 前面），沒分章的照 n 排
+const themeUnits = tid => {
+  const L = UN.filter(u => u.theme === tid), t = themeById[tid];
+  if (!t || !(t.chapters || []).length) return L;
+  const pos = {}; t.chapters.forEach((c, ci) => c.units.forEach((id, k) => { pos[id] = ci * 1000 + k; }));
+  const key = u => (u.id in pos ? pos[u.id] : 1e6 + u.n);
+  return L.slice().sort((a, b) => key(a) - key(b));
+};
 const themeOf = u => themeById[u.theme];
 const videoOf = u => { const t = themeOf(u); return t.videos[u.video || 0] || t.videos[0]; };
 const byId = {}; UN.forEach(u => { byId[u.id] = u; });
@@ -938,7 +957,7 @@ function renderTop() {
   const cur = k => (h === k ? ' aria-current="page"' : '');
   $('#top').innerHTML = '<div class="top-in"><a class="brand" href="#/"><img src="' + MASCOT.happy + '" alt=""><span>BoBo 學習樂園<small>和小博一起學新知</small></span></a>' +
     '<nav aria-label="主選單"><a href="#/"' + cur('') + '>主題書架</a><a href="#/badges"' + cur('badges') + '>我的成就</a><a href="#/about"' + cur('about') + '>關於與來源</a></nav>' +
-    '<span class="pill" title="目前累積的星星">⭐ ' + tot + ' / ' + max + '</span>' + (typeof Acct !== 'undefined' ? Acct.chip() : '') + '</div>';
+    '<div class="top-tools"><span class="pill" title="目前累積的星星">⭐ ' + tot + ' / ' + max + '</span>' + (typeof Acct !== 'undefined' ? Acct.chip() : '') + '</div></div>';
 }
 
 /* ---------- 路由 ---------- */
@@ -970,7 +989,7 @@ function mapView(t) {
   const pct = Math.round(m / (TU.length * 3) * 100);
   const done = TU.filter(unitDone).length;
   const next = TU.find(u => !unitDone(u)) || TU[0];
-  const stat = pct === 0 ? '還沒開始，我們從第 1 單元出發吧！' : (done === TU.length ? '全部單元完成了，你是小博的得意門生！' : '已完成 ' + done + ' 個單元，繼續加油！');
+  const stat = pct === 0 ? '還沒開始，我們從' + ((t.chapters || []).length ? ' ' + secNo(TU[0]) + ' ' : '第 1 單元') + '出發吧！' : (done === TU.length ? '全部單元完成了，你是小博的得意門生！' : '已完成 ' + done + ' 個單元，繼續加油！');
   $('#app').innerHTML =
     '<div class="crumb"><a href="#/">← 所有主題</a></div>' +
     '<section class="card hero"><img class="pic" src="' + MASCOT.happy + '" alt="小博（Bobo）揮手打招呼">' +

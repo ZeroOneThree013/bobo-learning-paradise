@@ -35,11 +35,23 @@ code{font-family:var(--mono);background:#f2ecd9;border-radius:6px;padding:.05em 
 /* 頁首 */
 .top{position:sticky;top:0;z-index:20;background:rgba(255,253,246,.94);backdrop-filter:blur(8px);
   border-bottom:3px solid var(--wood);box-shadow:0 4px 14px rgba(31,58,107,.12)}
-.top-in{max-width:1080px;margin:0 auto;padding:8px 16px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.top-in{max-width:1080px;margin:0 auto;padding:8px 16px;display:grid;grid-template-columns:auto 1fr auto;grid-template-areas:"brand nav tools";align-items:center;gap:6px 14px}
+.top-in .brand{grid-area:brand;min-width:0}
+.top-in .brand>span{white-space:nowrap}
+.top-tools{grid-area:tools;display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:6px 8px}
+button.pill.acct{max-width:12em;overflow:hidden;text-overflow:ellipsis}
+/* 變窄時排成兩排：上排「標誌 ⋯ 星星、登入」，下排選單靠右 */
+@media (max-width:1000px){.top-in{grid-template-columns:auto 1fr;grid-template-areas:"brand tools" "nav nav"}}
+@media (max-width:480px){
+  .top-in{padding:6px 12px;column-gap:8px}
+  .brand{font-size:1rem;gap:8px} .brand img{width:40px;height:34px}
+  .top-tools{gap:4px 6px} .top-tools .pill{font-size:.82rem;padding:2px 9px}
+  button.pill.acct{max-width:7.5em}
+}
 .brand{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--navy);font-weight:800;font-size:1.15rem}
 .brand img{width:46px;height:38px;object-fit:cover;border-radius:12px;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.2)}
 .brand small{display:block;font-size:.7rem;font-weight:600;color:var(--ink2);margin-top:-4px}
-nav{display:flex;gap:6px;margin-left:auto;flex-wrap:wrap}
+nav{grid-area:nav;display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap}
 nav a{padding:6px 14px;border-radius:999px;text-decoration:none;color:var(--navy);font-weight:700;font-size:.95rem}
 nav a:hover,nav a[aria-current=page]{background:var(--gold)}
 .pill{background:var(--cream);border:2px solid var(--gold);border-radius:999px;padding:3px 12px;font-weight:800;color:var(--navy);white-space:nowrap}

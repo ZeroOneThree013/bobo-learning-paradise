@@ -14,7 +14,14 @@ const UN = UNITS.map(u => Object.assign({}, u, { questions: u.questions.slice() 
 // THEMES（每本書的資料）由 build.py 從 content/<主題>/theme.json 產生；這裡只放「規劃中」的占位卡與輔助函式
 const COMING = { id: 'next', icon: '🌱', title: '更多主題', sub: '小博正在整理下一本書' };
 const themeById = {}; THEMES.forEach(t => { themeById[t.id] = t; });
-const themeUnits = tid => UN.filter(u => u.theme === tid);
+// 有分章的書照章節順序排（例如 W1 的節排在 W2 前面），沒分章的照 n 排
+const themeUnits = tid => {
+  const L = UN.filter(u => u.theme === tid), t = themeById[tid];
+  if (!t || !(t.chapters || []).length) return L;
+  const pos = {}; t.chapters.forEach((c, ci) => c.units.forEach((id, k) => { pos[id] = ci * 1000 + k; }));
+  const key = u => (u.id in pos ? pos[u.id] : 1e6 + u.n);
+  return L.slice().sort((a, b) => key(a) - key(b));
+};
 const themeOf = u => themeById[u.theme];
 const videoOf = u => { const t = themeOf(u); return t.videos[u.video || 0] || t.videos[0]; };
 const byId = {}; UN.forEach(u => { byId[u.id] = u; });
@@ -107,7 +114,7 @@ function renderTop() {
   const cur = k => (h === k ? ' aria-current="page"' : '');
   $('#top').innerHTML = '<div class="top-in"><a class="brand" href="#/"><img src="' + MASCOT.happy + '" alt=""><span>BoBo 學習樂園<small>和小博一起學新知</small></span></a>' +
     '<nav aria-label="主選單"><a href="#/"' + cur('') + '>主題書架</a><a href="#/badges"' + cur('badges') + '>我的成就</a><a href="#/about"' + cur('about') + '>關於與來源</a></nav>' +
-    '<span class="pill" title="目前累積的星星">⭐ ' + tot + ' / ' + max + '</span>' + (typeof Acct !== 'undefined' ? Acct.chip() : '') + '</div>';
+    '<div class="top-tools"><span class="pill" title="目前累積的星星">⭐ ' + tot + ' / ' + max + '</span>' + (typeof Acct !== 'undefined' ? Acct.chip() : '') + '</div></div>';
 }
 
 /* ---------- 路由 ---------- */
@@ -139,7 +146,7 @@ function mapView(t) {
   const pct = Math.round(m / (TU.length * 3) * 100);
   const done = TU.filter(unitDone).length;
   const next = TU.find(u => !unitDone(u)) || TU[0];
-  const stat = pct === 0 ? '還沒開始，我們從第 1 單元出發吧！' : (done === TU.length ? '全部單元完成了，你是小博的得意門生！' : '已完成 ' + done + ' 個單元，繼續加油！');
+  const stat = pct === 0 ? '還沒開始，我們從' + ((t.chapters || []).length ? ' ' + secNo(TU[0]) + ' ' : '第 1 單元') + '出發吧！' : (done === TU.length ? '全部單元完成了，你是小博的得意門生！' : '已完成 ' + done + ' 個單元，繼續加油！');
   $('#app').innerHTML =
     '<div class="crumb"><a href="#/">← 所有主題</a></div>' +
     '<section class="card hero"><img class="pic" src="' + MASCOT.happy + '" alt="小博（Bobo）揮手打招呼">' +
