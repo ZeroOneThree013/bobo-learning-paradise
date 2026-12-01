@@ -127,6 +127,16 @@ p{margin:.4em 0 .7em}
 .sup{display:inline-block;background:var(--gold);color:var(--navy);font-size:.75rem;font-weight:800;border-radius:999px;padding:1px 10px;margin-left:8px;vertical-align:middle}
 pre.code{margin:.6em 0 1em;background:#22304f;color:#f3f1e6;border-radius:16px;padding:14px 16px;overflow:auto;font-family:var(--mono);font-size:.92rem;line-height:1.6;position:relative;white-space:pre}
 pre.code .copy{position:absolute;top:8px;right:8px;background:rgba(255,255,255,.15);border:0;color:#fff;border-radius:8px;padding:2px 10px;cursor:pointer;font-size:.8rem}
+/* 學習卡片翻頁 */
+.pager{touch-action:pan-y;overflow-x:hidden;overflow-x:clip}
+.pager article{backface-visibility:hidden;will-change:transform}
+@keyframes pg-in-next{from{opacity:0;transform:translateX(14px)}to{opacity:1;transform:none}}
+@keyframes pg-in-prev{from{opacity:.2;transform:perspective(1400px) rotateY(-80deg)}to{opacity:1;transform:none}}
+.pager article.in-next{animation:pg-in-next .2s ease-out}
+.pager article.in-prev{animation:pg-in-prev .3s ease-out}
+.fliphint .t-desk{display:none}
+@media (hover:hover) and (pointer:fine){.fliphint .t-touch{display:none}.fliphint .t-desk{display:inline}}
+.btn.nudge{animation:bounce .7s}
 .dots{display:flex;gap:7px;justify-content:center;margin:14px 0 4px}
 .dot{width:11px;height:11px;border-radius:50%;background:#e2d9bd;border:0;padding:0;cursor:pointer}
 .dot[aria-current=true]{background:var(--navy);transform:scale(1.25)}
@@ -1084,13 +1094,106 @@ function unitView(u, tab) {
 function learnHTML(u) {
   const n = u.cards.length, i = Math.min(LI[u.id] || 0, n - 1), c = u.cards[i];
   const th = themeOf(u), title = c.sup ? c.t.replace(/^(官方)?補充：/, '') : c.t;
-  return '<article aria-live="polite"><h2>' + esc(title) + (c.sup ? '<span class="sup">' + esc(L(th, 'sup')) + '</span>' : '') + '</h2>' + (c.fig ? '<figure class="fig">' + safeSVG(c.fig) + (c.figCap ? '<figcaption>' + esc(c.figCap) + '</figcaption>' : '') + '</figure>' : '') + md(c.body) + (c.code ? codeHTML(c.code) : '') + vizHTML(u.id, i) +
-    (c.url ? '<p><a class="btn sec sm" target="_blank" rel="noopener" href="' + c.url + '">🔎 ' + esc(c.label || L(th, 'cardLink')) + '</a></p>' : '') + '</article>' +
+  return '<div class="pager"><article aria-live="polite"><h2>' + esc(title) + (c.sup ? '<span class="sup">' + esc(L(th, 'sup')) + '</span>' : '') + '</h2>' + (c.fig ? '<figure class="fig">' + safeSVG(c.fig) + (c.figCap ? '<figcaption>' + esc(c.figCap) + '</figcaption>' : '') + '</figure>' : '') + md(c.body) + (c.code ? codeHTML(c.code) : '') + vizHTML(u.id, i) +
+    (c.url ? '<p><a class="btn sec sm" target="_blank" rel="noopener" href="' + c.url + '">🔎 ' + esc(c.label || L(th, 'cardLink')) + '</a></p>' : '') + '</article></div>' +
     '<div class="dots" role="group" aria-label="學習卡片">' + u.cards.map((_, k) => '<button class="dot" type="button" data-act="card" data-i="' + k + '" aria-label="第 ' + (k + 1) + ' 張卡片"' + (k === i ? ' aria-current="true"' : '') + '></button>').join('') + '</div>' +
-    '<p class="muted" style="text-align:center;margin:0">第 ' + (i + 1) + ' / ' + n + ' 張</p>' +
+    '<p class="muted" style="text-align:center;margin:0">第 ' + (i + 1) + ' / ' + n + ' 張<span class="fliphint">　·　<span class="t-touch">左右滑動翻頁</span><span class="t-desk">按 ← → 或觸控板左右滑翻頁</span></span></p>' +
     '<div class="row end" style="margin-top:12px">' + (i > 0 ? '<button class="btn sec" type="button" data-act="card" data-i="' + (i - 1) + '">← 上一張</button>' : '') +
     (i < n - 1 ? '<button class="btn" type="button" data-act="card" data-i="' + (i + 1) + '">下一張 →</button>' : '<button class="btn mint" type="button" data-act="learned">我懂了！去驗證 →</button>') + '</div>';
 }
+
+/* ---- 學習卡片翻頁：像翻書。手機左右滑；電腦按 ← →、觸控板左右滑；按鈕和圓點也有翻頁動畫 ---- */
+const reduceMotion = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+const NOSWIPE = 'pre,input,select,textarea,audio,video,[data-noswipe]';
+let flipBusy = false;
+function cardIdx(u) { return Math.min(LI[u.id] || 0, u.cards.length - 1); }
+function spine(a) { // 書脊在左邊；立體感以畫面上看得到的這段為中心，長卡片翻頁時才不會整片往上翹
+  const r = a.getBoundingClientRect(), y = Math.min(Math.max(innerHeight / 2 - r.top, 0), r.height);
+  return 'left ' + Math.round(y) + 'px';
+}
+function pageTop() { // 翻到新的一頁時，從這頁的開頭讀起
+  const a = $('.pager'); if (!a) return;
+  const top = a.getBoundingClientRect().top - (($('#top') || {}).offsetHeight || 0) - 12;
+  if (top < 0) window.scrollBy(0, top);
+}
+function lastCardNudge() {
+  const b = $('[data-act=learned]');
+  if (b) { b.classList.remove('nudge'); void b.offsetWidth; b.classList.add('nudge'); }
+  Mascot.say('這是最後一張了，按「我懂了！去驗證」吧！', 'think');
+}
+function flipTo(u, k) {
+  const n = u.cards.length, i = cardIdx(u), art = $('.pager article');
+  if (flipBusy || k === i || k < 0 || k >= n) return false;
+  const next = k > i, still = reduceMotion() || !art;
+  const show = () => {
+    LI[u.id] = k; flipBusy = false; renderKeep(); pageTop();
+    const a = $('.pager article');
+    if (a && !still) { if (!next) a.style.transformOrigin = spine(a); a.classList.add(next ? 'in-next' : 'in-prev'); a.addEventListener('animationend', () => { a.classList.remove('in-next', 'in-prev'); a.style.transformOrigin = ''; }, { once: true }); }
+  };
+  if (still) { show(); return true; }
+  flipBusy = true;
+  // 下一頁：這一頁沿著左邊的書脊翻過去；上一頁：這一頁淡出，上一頁再從左邊翻回來
+  art.style.transformOrigin = spine(art);
+  art.style.transition = next ? 'transform .26s ease-in, opacity .26s ease-in' : 'transform .14s ease-in, opacity .14s ease-in';
+  art.style.transform = next ? 'perspective(1400px) rotateY(-80deg)' : 'translateX(12px)';
+  art.style.opacity = next ? '.15' : '0';
+  setTimeout(show, next ? 250 : 130);
+  return true;
+}
+function flipBy(d) {
+  const u = curUnit(); if (!u || !$('.pager')) return;
+  const k = cardIdx(u) + d;
+  if (k >= u.cards.length) { lastCardNudge(); return; }
+  flipTo(u, k);
+}
+(function swipe() {
+  let g = null, eatClick = 0;
+  document.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse' || !e.isPrimary || flipBusy) return;
+    const pg = e.target.closest && e.target.closest('.pager'); if (!pg || e.target.closest(NOSWIPE)) return;
+    g = { x: e.clientX, y: e.clientY, t: Date.now(), dx: 0, on: false, art: pg.querySelector('article'), w: pg.offsetWidth || 1, id: e.pointerId };
+  });
+  document.addEventListener('pointermove', e => {
+    if (!g || e.pointerId !== g.id) return;
+    const dx = e.clientX - g.x, dy = e.clientY - g.y;
+    if (!g.on) {
+      if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) { g = null; return; } // 在上下捲動，不是翻頁
+      if (Math.abs(dx) < 10) return;
+      g.on = true; g.art.style.transition = 'none';
+    }
+    const u = curUnit(); if (!u) return;
+    const i = cardIdx(u), canNext = i < u.cards.length - 1, canPrev = i > 0;
+    g.dx = dx; const r = Math.min(Math.abs(dx) / g.w, 1);
+    if (dx < 0 && canNext) { g.art.style.transformOrigin = g.org || (g.org = spine(g.art)); g.art.style.transform = 'perspective(1400px) rotateY(' + (-r * 80) + 'deg)'; g.art.style.opacity = String(1 - r * .6); }
+    else if (dx > 0 && canPrev) { g.art.style.transform = 'translateX(' + dx * .45 + 'px)'; g.art.style.opacity = String(1 - r * .7); }
+    else g.art.style.transform = 'translateX(' + dx * .25 + 'px)'; // 第一頁或最後一頁：拉不動
+  });
+  const end = e => {
+    if (!g || e.pointerId !== g.id) return;
+    const s = g; g = null; if (!s.on) return;
+    eatClick = Date.now();
+    const u = curUnit(); if (!u) return;
+    const i = cardIdx(u), v = Math.abs(s.dx) / Math.max(Date.now() - s.t, 1);
+    const go = e.type === 'pointerup' && (Math.abs(s.dx) > Math.min(90, s.w * .22) || (v > .45 && Math.abs(s.dx) > 30));
+    const k = i + (s.dx < 0 ? 1 : -1);
+    if (go && k >= 0 && k < u.cards.length) { flipTo(u, k); return; }
+    s.art.style.transition = 'transform .2s ease-out, opacity .2s ease-out'; s.art.style.transform = ''; s.art.style.opacity = '';
+    if (go && k >= u.cards.length) lastCardNudge();
+  };
+  document.addEventListener('pointerup', end); document.addEventListener('pointercancel', end);
+  document.addEventListener('click', e => { if (Date.now() - eatClick < 350 && e.target.closest && e.target.closest('.pager')) { e.preventDefault(); e.stopPropagation(); } }, true);
+  // 觸控板左右滑（也擋掉瀏覽器「左右滑回上一頁」）
+  let acc = 0, lock = false, idle = 0;
+  document.addEventListener('wheel', e => {
+    const pg = e.target.closest && e.target.closest('.pager');
+    if (!pg || Math.abs(e.deltaX) <= Math.abs(e.deltaY) || e.target.closest(NOSWIPE)) return;
+    e.preventDefault();
+    clearTimeout(idle); idle = setTimeout(() => { acc = 0; lock = false; }, 220);
+    if (lock) return;
+    acc += e.deltaX;
+    if (Math.abs(acc) > 60) { lock = true; flipBy(acc > 0 ? 1 : -1); acc = 0; }
+  }, { passive: false });
+})();
 
 /* ---- 聆聽：章（chapters）的 listen。先聽 NotebookLM 音檔抓大方向，再一節一節學 ---- */
 function listenBlock(ls, key, mark, nextHref, nextLabel) {
@@ -1406,7 +1509,7 @@ document.addEventListener('click', e => {
   if (act === 'pack-clear-ok') { Pack.clear(); closeModal(); location.hash = '#/'; location.reload(); return; }
   if (act === 'audio-dl') { const b = $('#audiobox'); if (b) downloadAudioUI(b.dataset.key, el); return; }
   if (act === 'listened') { markListened(el.dataset.mark); toast('🎧 聽完了！開始學習'); location.hash = el.dataset.go; return; }
-  if (act === 'card' && u) { LI[u.id] = +el.dataset.i; renderKeep(); return; }
+  if (act === 'card' && u) { flipTo(u, +el.dataset.i); return; }
   if (act === 'learned' && u) { U(u.id).learn = true; save(); toast('📖 學習完成！換驗證囉'); Mascot.say('很好！來看看你學會了多少。', 'cheer'); checkBadge(u); location.hash = '#/u/' + u.id + '/quiz'; return; }
   if (!u) return;
   const q = Q && u.questions[Q.i];
@@ -1455,6 +1558,8 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('keydown', e => {
   if (e.key === 'Escape') closeModal();
+  if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && $('.pager') && !$('#modal') && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey &&
+      !(e.target && e.target.closest && e.target.closest('input,select,textarea,[contenteditable],audio,video'))) { e.preventDefault(); flipBy(e.key === 'ArrowRight' ? 1 : -1); }
   if (e.key === 'Enter' && e.target && e.target.id === 'fillin') { e.preventDefault(); const b = $('[data-act=fillchk]'); if (b) b.click(); }
 });
 if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
