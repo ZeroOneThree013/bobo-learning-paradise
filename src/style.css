@@ -338,3 +338,14 @@ pre.code.wrap code{font-family:var(--font);background:none;color:inherit;padding
 figure.fig{margin:.4em 0 1em;padding:10px;background:#fff;border:2px solid var(--line);border-radius:16px;text-align:center}
 figure.fig svg{display:block;width:100%;height:auto;max-height:360px;margin:0 auto}
 figure.fig figcaption{margin-top:6px;font-size:.85rem;color:var(--ink2)}
+
+/* 學習地圖：章節目錄 */
+.chap{scroll-margin-top:84px}
+.toc{scroll-margin-top:84px;margin:0 0 16px;background:var(--paper)}
+.tocgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px;padding:2px 0 4px}
+.tocitem{display:flex;align-items:center;gap:8px;text-align:left;font:inherit;color:var(--ink);background:var(--cream);border:2px solid var(--line);border-radius:12px;padding:8px 10px;cursor:pointer;min-width:0}
+.tocitem:hover,.tocitem:focus-visible{border-color:var(--gold-d)}
+.tocitem.done{background:var(--mint-bg);border-color:var(--mint)}
+.tocitem .tt{flex:1;min-width:0;font-weight:700;font-size:.92rem;overflow-wrap:anywhere}
+.tocitem .muted{font-size:.8rem;white-space:nowrap}
+.totoc{margin-left:auto;align-self:flex-start;font:inherit;font-size:.8rem;font-weight:700;color:var(--navy2);background:var(--sky);border:0;border-radius:999px;padding:4px 10px;cursor:pointer;white-space:nowrap}

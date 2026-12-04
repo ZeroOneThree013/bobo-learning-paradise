@@ -355,6 +355,17 @@ figure.fig{margin:.4em 0 1em;padding:10px;background:#fff;border:2px solid var(-
 figure.fig svg{display:block;width:100%;height:auto;max-height:360px;margin:0 auto}
 figure.fig figcaption{margin-top:6px;font-size:.85rem;color:var(--ink2)}
 
+/* 學習地圖：章節目錄 */
+.chap{scroll-margin-top:84px}
+.toc{scroll-margin-top:84px;margin:0 0 16px;background:var(--paper)}
+.tocgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px;padding:2px 0 4px}
+.tocitem{display:flex;align-items:center;gap:8px;text-align:left;font:inherit;color:var(--ink);background:var(--cream);border:2px solid var(--line);border-radius:12px;padding:8px 10px;cursor:pointer;min-width:0}
+.tocitem:hover,.tocitem:focus-visible{border-color:var(--gold-d)}
+.tocitem.done{background:var(--mint-bg);border-color:var(--mint)}
+.tocitem .tt{flex:1;min-width:0;font-weight:700;font-size:.92rem;overflow-wrap:anywhere}
+.tocitem .muted{font-size:.8rem;white-space:nowrap}
+.totoc{margin-left:auto;align-self:flex-start;font:inherit;font-size:.8rem;font-weight:700;color:var(--navy2);background:var(--sky);border:0;border-radius:999px;padding:4px 10px;cursor:pointer;white-space:nowrap}
+
 </style>
 </head>
 <body>
@@ -1047,7 +1058,7 @@ function mapView(t) {
     '<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + pct + '" aria-label="整體進度"><i style="width:' + pct + '%"></i></div>' +
     '<p class="muted" style="margin:.4em 0 .9em">整體進度 ' + pct + '%　' + stat + '</p>' +
     '<div class="row"><a class="btn" href="#/u/' + next.id + '">' + (pct === 0 ? '🚀 從 ' + secNo(TU[0]) + ' 開始' : '▶ 繼續：' + secNo(next) + ' ' + next.title) + '</a>' + (Commute.has(t) ? '<a class="btn sec" href="#/commute/' + t.id + '">🚗 通勤連續聽</a>' : '') + '<a class="btn sec" href="#/about">關於與來源</a></div></div></section>' +
-    '<h2 style="margin:22px 4px 10px">🗺️ 學習地圖</h2>' + chaptersHTML(t) + '<div class="grid">' +
+    '<h2 style="margin:22px 4px 10px">🗺️ 學習地圖</h2>' + tocHTML(t) + chaptersHTML(t) + '<div class="grid">' +
     TU.filter(u => !chapOf(u)).map(u => {
       const x = U(u.id);
       return '<a class="card unit" href="#/u/' + u.id + '"><span class="no" aria-hidden="true">' + u.n + '</span><span class="ic" aria-hidden="true">' + u.icon + '</span>' +
@@ -1059,12 +1070,19 @@ function mapView(t) {
   Mascot.say(pct === 0 ? '這是「' + t.title + '」的學習地圖，從 ' + secNo(TU[0]) + ' 開始吧！' : '歡迎回來！要不要接著學「' + next.title + '」？', 'happy');
 }
 
+function tocHTML(t) {
+  const cs = t.chapters || []; if (cs.length < 4) return '';
+  return '<details class="tsect toc" id="toc"><summary><span class="ttl">📑 章節目錄</span><span class="muted">共 ' + cs.length + ' 章，點一下直接跳到該章</span></summary><div class="tocgrid">' + cs.map(c => {
+    const CU = chapUnits(c), done = CU.filter(unitDone).length, all = CU.length && done === CU.length;
+    return '<button type="button" class="tocitem' + (all ? ' done' : '') + '" data-act="toc" data-id="' + esc(c.id) + '"><span class="ic" aria-hidden="true">' + (c.icon || '📘') + '</span><span class="tt">' + esc(c.title) + '</span><span class="muted">' + (all ? '✔ ' : '') + done + '/' + CU.length + '</span></button>';
+  }).join('') + '</div></details>';
+}
 function chaptersHTML(t) {
   return (t.chapters || []).map(c => {
     const CU = chapUnits(c), done = CU.filter(unitDone).length;
     const m = CU.reduce((s, u) => s + [U(u.id).learn, U(u.id).quizDone, U(u.id).lab].filter(Boolean).length, 0), pct = CU.length ? Math.round(m / (CU.length * 3) * 100) : 0;
     const heard = listened(chapKey(t, c));
-    return '<section class="card chap"><div class="chead"><span class="ic" aria-hidden="true">' + (c.icon || '📘') + '</span><div><h3>' + esc(c.title) + '</h3>' + (c.sub ? '<p class="muted">' + esc(c.sub) + '</p>' : '') + '</div></div>' +
+    return '<section class="card chap" id="chap-' + esc(c.id) + '"><div class="chead"><span class="ic" aria-hidden="true">' + (c.icon || '📘') + '</span><div><h3>' + esc(c.title) + '</h3>' + (c.sub ? '<p class="muted">' + esc(c.sub) + '</p>' : '') + '</div>' + ((t.chapters || []).length >= 4 ? '<button type="button" class="totoc" data-act="totoc">↑ 目錄</button>' : '') + '</div>' +
       (c.listen ? '<a class="chlisten' + (heard ? ' on' : '') + '" href="#/c/' + t.id + '/' + c.id + '">🎧 ' + (heard ? '本章音檔（已聽過）' : '先聽本章音檔') + '<span>→</span></a>' : '') +
       '<div class="secs">' + CU.map(u => {
         const x = U(u.id);
@@ -1747,6 +1765,8 @@ async function sendFeedback(p) {
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-act]'); if (!el) return;
   const act = el.dataset.act, u = curUnit();
+  if (act === 'toc') { const d = $('#toc'), c = document.getElementById('chap-' + el.dataset.id); if (d) d.open = false; if (c) c.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+  if (act === 'totoc') { const d = $('#toc'); if (d) { d.open = true; d.scrollIntoView({ behavior: 'smooth', block: 'start' }); } return; }
   if (act === 'close') { closeModal(); return; }
   if (act === 'copy') { const t = el.parentElement.querySelector('code').textContent; copyText(t).then(ok => { el.textContent = ok ? '已複製 ✔' : '請手動複製'; setTimeout(() => { el.textContent = '複製'; }, 1500); }); return; }
   if (act === 'reset') {
